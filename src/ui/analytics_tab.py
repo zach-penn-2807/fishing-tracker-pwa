@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from pathlib import Path
 import streamlit as st
 
 from src.database.db import (
@@ -34,26 +37,29 @@ def _render_summary_card(title: str, catches: list[dict], primary_unit: str) -> 
         st.caption("Rods — " + " • ".join(rod_bits))
 
 
-def render_analytics_tab(primary_unit: str = "lb") -> None:
+def render_analytics_tab(
+    primary_unit: str = "lb",
+    db_path: Path | str | None = None,
+) -> None:
     """Render Tab 3: Lake -> Swim drill-down, compound filters, and A vs B comparisons."""
-    all_catches = query_catches()
+    all_catches = query_catches(db_path=db_path)
     if not all_catches:
         st.info("No carp catches logged yet. Log catches in Tab 1 to unlock drill-downs, filters, and comparisons.")
         return
 
     # --- 1. LAKE -> SWIM DRILL-DOWN & ROD SUMMARY ---
     st.subheader("Lake → Swim Drill-Down & Rod Summary")
-    lakes = get_known_lakes()
+    lakes = get_known_lakes(db_path=db_path)
     selected_lake = st.selectbox("Select Lake", options=lakes, key="drill_lake_select")
 
-    lake_catches = query_catches(lake_name=selected_lake)
+    lake_catches = query_catches(lake_name=selected_lake, db_path=db_path)
     _render_summary_card(f"{selected_lake} (All Swims)", lake_catches, primary_unit)
 
-    swims_in_lake = get_swims_for_lake(selected_lake)
+    swims_in_lake = get_swims_for_lake(selected_lake, db_path=db_path)
     if swims_in_lake:
         st.markdown("**Swims Fished on This Lake:**")
         for swim in swims_in_lake:
-            swim_catches = query_catches(lake_name=selected_lake, swim_name=swim)
+            swim_catches = query_catches(lake_name=selected_lake, swim_name=swim, db_path=db_path)
             swim_stats = summarize_catches(swim_catches)
             pb_str = (
                 format_weight(swim_stats["max_grams"], primary_unit, show_secondary=False)
@@ -74,7 +80,7 @@ def render_analytics_tab(primary_unit: str = "lb") -> None:
         f_variety = st.selectbox("Carp Variety", options=["All", "Mirror", "Common"], key="filter_variety")
         f_moon = st.selectbox("Moon Phase", options=["All Phases"] + MOON_PHASES, key="filter_moon")
     with f_col2:
-        swim_pool = get_swims_for_lake(None if f_lake == "All Lakes" else f_lake)
+        swim_pool = get_swims_for_lake(None if f_lake == "All Lakes" else f_lake, db_path=db_path)
         f_swim = st.selectbox("Filter Swim", options=["All Swims"] + swim_pool, key="filter_swim")
         f_rod = st.selectbox("Rod", options=["All Rods", "Left", "Middle", "Right"], key="filter_rod")
 
@@ -110,6 +116,7 @@ def render_analytics_tab(primary_unit: str = "lb") -> None:
         moon_phase=None if f_moon == "All Phases" else f_moon,
         min_grams=min_grams,
         max_grams=max_grams,
+        db_path=db_path,
     )
     _render_summary_card(f"Matching Catches ({len(matched)})", matched, primary_unit)
 
@@ -134,7 +141,7 @@ def render_analytics_tab(primary_unit: str = "lb") -> None:
     )
 
     if compare_mode == "Swim X vs. Swim Y":
-        all_swims = get_swims_for_lake(None)
+        all_swims = get_swims_for_lake(None, db_path=db_path)
         if len(all_swims) < 2:
             st.info("Log catches across at least two swims to compare Swim X vs. Swim Y.")
         else:
@@ -146,11 +153,11 @@ def render_analytics_tab(primary_unit: str = "lb") -> None:
                 index=1 if len(all_swims) > 1 else 0,
                 key="cmp_swim_b",
             )
-            _render_summary_card(f"Swim A: {swim_a}", query_catches(swim_name=swim_a), primary_unit)
-            _render_summary_card(f"Swim B: {swim_b}", query_catches(swim_name=swim_b), primary_unit)
+            _render_summary_card(f"Swim A: {swim_a}", query_catches(swim_name=swim_a, db_path=db_path), primary_unit)
+            _render_summary_card(f"Swim B: {swim_b}", query_catches(swim_name=swim_b, db_path=db_path), primary_unit)
     else:
         m_col1, m_col2 = st.columns(2)
         moon_a = m_col1.selectbox("Moon Phase A", options=MOON_PHASES, index=0, key="cmp_moon_a")
         moon_b = m_col2.selectbox("Moon Phase B", options=MOON_PHASES, index=4, key="cmp_moon_b")
-        _render_summary_card(f"Moon A: {moon_a}", query_catches(moon_phase=moon_a), primary_unit)
-        _render_summary_card(f"Moon B: {moon_b}", query_catches(moon_phase=moon_b), primary_unit)
+        _render_summary_card(f"Moon A: {moon_a}", query_catches(moon_phase=moon_a, db_path=db_path), primary_unit)
+        _render_summary_card(f"Moon B: {moon_b}", query_catches(moon_phase=moon_b, db_path=db_path), primary_unit)

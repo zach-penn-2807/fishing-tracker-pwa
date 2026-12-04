@@ -3,11 +3,12 @@ from __future__ import annotations
 import streamlit as st
 
 from src.database.db import init_db
+from src.database.env import resolve_db_path
 from src.ui.analytics_tab import render_analytics_tab
+from src.ui.dev_tools_page import TEST_MODE_STATE_KEY, render_dev_tools_page
 from src.ui.log_tab import render_log_tab
 import src.ui.pwa_helper as pwa_helper
 from src.ui.sessions_tab import render_sessions_tab
-from src.ui.transfer_page import render_transfer_page
 
 
 def _apply_outdoor_mobile_styles() -> None:
@@ -40,20 +41,42 @@ def _render_pwa_banner() -> None:
             return
 
 
+def _get_active_environment() -> tuple[bool, object]:
+    """Return `(is_test_mode, active_db_path)` with Live mode as the startup default."""
+    is_test_mode = bool(st.session_state.setdefault(TEST_MODE_STATE_KEY, False))
+    active_db_path = resolve_db_path(is_test_mode)
+    return is_test_mode, active_db_path
+
+
+def _render_test_mode_banner(is_test_mode: bool) -> None:
+    """Render a persistent, high-contrast warning banner whenever Test mode is active."""
+    if is_test_mode:
+        st.warning(
+            "**TEST MODE ACTIVE** — You are using the isolated Test database (`data/fishing_test.db`). "
+            "Changes here will not affect your Live database. Switch back in **Dev Tools**.",
+            icon="🧪",
+        )
+
+
 def render_tracker_home() -> None:
+    is_test_mode, active_db_path = _get_active_environment()
     _render_pwa_banner()
+    _render_test_mode_banner(is_test_mode)
+
     tab_log, tab_sessions, tab_explore = st.tabs(["Log", "Sessions", "Explore"])
     with tab_log:
-        render_log_tab()
+        render_log_tab(db_path=active_db_path)
     with tab_sessions:
-        render_sessions_tab()
+        render_sessions_tab(db_path=active_db_path)
     with tab_explore:
-        render_analytics_tab()
+        render_analytics_tab(db_path=active_db_path)
 
 
-def render_backup_transfer() -> None:
+def render_dev_tools() -> None:
+    is_test_mode, active_db_path = _get_active_environment()
     _render_pwa_banner()
-    render_transfer_page()
+    _render_test_mode_banner(is_test_mode)
+    render_dev_tools_page(db_path=active_db_path, is_test_mode=is_test_mode)
 
 
 def main() -> None:
@@ -63,14 +86,15 @@ def main() -> None:
         layout="centered",
         initial_sidebar_state="expanded",
     )
-    init_db()
+    _, active_db_path = _get_active_environment()
+    init_db(active_db_path)
     if hasattr(pwa_helper, "inject_pwa_head"):
         pwa_helper.inject_pwa_head()
     _apply_outdoor_mobile_styles()
 
     pages = [
         st.Page(render_tracker_home, title="Fishing Tracker", icon="🎣", default=True),
-        st.Page(render_backup_transfer, title="Backup & Import/Export", icon="💾"),
+        st.Page(render_dev_tools, title="Dev Tools", icon="🛠️"),
     ]
     nav = st.navigation(pages, position="top")
     nav.run()

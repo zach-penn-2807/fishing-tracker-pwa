@@ -28,6 +28,7 @@ TEST_MODE_STATE_KEY = "is_test_mode"
 
 _TRANSIENT_EXACT_KEYS = frozenset(
     {
+        "pending_catch_mismatch",
         "v2_json_uploader",
         "transfer_loaded_sig",
         "transfer_working_payload",

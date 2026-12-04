@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime
+from pathlib import Path
 import streamlit as st
 
 from src.database.db import get_all_sessions, get_session_stints, query_catches
@@ -11,9 +14,12 @@ from src.ui.formatting import (
 from src.utils.moon import format_moon_label
 
 
-def render_sessions_tab(primary_unit: str = "lb") -> None:
+def render_sessions_tab(
+    primary_unit: str = "lb",
+    db_path: Path | str | None = None,
+) -> None:
     """Render Tab 2: Session summary, swim timeline windows, and session catch list."""
-    sessions = get_all_sessions()
+    sessions = get_all_sessions(db_path=db_path)
     if not sessions:
         st.info("No sessions logged yet. Start your first session in the Log tab!")
         return
@@ -33,8 +39,8 @@ def render_sessions_tab(primary_unit: str = "lb") -> None:
     )
 
     session = next(s for s in sessions if s["id"] == selected_id)
-    stints = get_session_stints(selected_id)
-    catches = query_catches(session_id=selected_id)
+    stints = get_session_stints(selected_id, db_path=db_path)
+    catches = query_catches(session_id=selected_id, db_path=db_path)
 
     # --- 1. SESSION SUMMARY KPIs ---
     m1, m2, m3 = st.columns(3)

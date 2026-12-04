@@ -1,4 +1,7 @@
+from __future__ import annotations
+
 from datetime import datetime, time
+from pathlib import Path
 import streamlit as st
 
 from src.database.db import (
@@ -28,14 +31,14 @@ def _combine_today_time(picked_time: time) -> str:
     return combined.isoformat(timespec="minutes")
 
 
-def render_log_tab() -> None:
+def render_log_tab(db_path: Path | str | None = None) -> None:
     """Render Tab 1: Active session controls, swim switcher, and carp catch logger."""
-    active_session = get_active_session()
+    active_session = get_active_session(db_path=db_path)
 
     # --- 1. NO ACTIVE SESSION: START SESSION CARD ---
     if not active_session:
         st.subheader("Start Fishing Session")
-        known_lakes = get_known_lakes()
+        known_lakes = get_known_lakes(db_path=db_path)
         lake_choice = st.selectbox(
             "Select Lake",
             options=["+ New Lake..."] + known_lakes,
@@ -47,7 +50,7 @@ def render_log_tab() -> None:
             else lake_choice
         )
 
-        known_swims = get_swims_for_lake(lake_name) if lake_name else []
+        known_swims = get_swims_for_lake(lake_name, db_path=db_path) if lake_name else []
         swim_choice = st.selectbox(
             "Starting Swim",
             options=["+ New Swim..."] + known_swims,
@@ -77,6 +80,7 @@ def render_log_tab() -> None:
                     starting_swim=starting_swim,
                     start_time=_combine_today_time(start_t),
                     notes=session_notes,
+                    db_path=db_path,
                 )
                 st.rerun()
         return
@@ -86,7 +90,7 @@ def render_log_tab() -> None:
     lake_name = active_session["lake_name"]
     active_stint = active_session.get("active_stint")
     current_swim = active_stint["swim_name"] if active_stint else "Unknown Swim"
-    session_stints = get_session_stints(session_id)
+    session_stints = get_session_stints(session_id, db_path=db_path)
 
     st.success(
         f"**{lake_name}** • Active Swim: **{current_swim}** "
@@ -98,7 +102,9 @@ def render_log_tab() -> None:
             f"Currently in **{current_swim}** since "
             f"{datetime.fromisoformat(active_stint['started_at']).strftime('%H:%M') if active_stint else '--:--'}"
         )
-        lake_swims = [s for s in get_swims_for_lake(lake_name) if s != current_swim]
+        lake_swims = [
+            s for s in get_swims_for_lake(lake_name, db_path=db_path) if s != current_swim
+        ]
         next_swim_choice = st.selectbox(
             "Move to Swim",
             options=["+ New Swim..."] + lake_swims,
@@ -126,13 +132,14 @@ def render_log_tab() -> None:
                             session_id=session_id,
                             new_swim_name=next_swim,
                             switched_at=_combine_today_time(switch_t),
+                            db_path=db_path,
                         )
                         st.rerun()
                     except ValueError as err:
                         st.error(str(err))
         with col_end:
             if st.button("END SESSION", type="secondary", use_container_width=True):
-                end_session(session_id)
+                end_session(session_id, db_path=db_path)
                 st.rerun()
 
     st.divider()
@@ -153,14 +160,14 @@ def render_log_tab() -> None:
                 payload = pending["payload"]
                 payload["swim_name"] = matched_stint["swim_name"]
                 payload["swim_stint_id"] = matched_stint["id"]
-                log_catch(**payload)
+                log_catch(**payload, db_path=db_path)
                 del st.session_state["pending_catch_mismatch"]
                 st.toast("Catch saved under earlier swim!")
                 st.rerun()
         with c_no:
             if st.button(f"No — Keep {pending['chosen_swim']}", use_container_width=True):
                 payload = pending["payload"]
-                log_catch(**payload)
+                log_catch(**payload, db_path=db_path)
                 del st.session_state["pending_catch_mismatch"]
                 st.toast("Catch saved!")
                 st.rerun()
@@ -199,7 +206,11 @@ def render_log_tab() -> None:
         weight_grams = kg_to_grams(float(kg_val))
 
     # Swim selector (defaults to active swim, allows switching to any session/lake swim)
-    session_swim_names = list(dict.fromkeys([s["swim_name"] for s in session_stints] + get_swims_for_lake(lake_name)))
+    session_swim_names = list(
+        dict.fromkeys(
+            [s["swim_name"] for s in session_stints] + get_swims_for_lake(lake_name, db_path=db_path)
+        )
+    )
     default_idx = session_swim_names.index(current_swim) if current_swim in session_swim_names else 0
     selected_swim = st.selectbox("Swim Caught In", options=session_swim_names, index=default_idx)
 
@@ -230,7 +241,7 @@ def render_log_tab() -> None:
             return
 
         # Determine stint ID for selected swim and check retroactive timestamp match
-        stint_for_time = find_stint_for_timestamp(session_id, caught_at_iso)
+        stint_for_time = find_stint_for_timestamp(session_id, caught_at_iso, db_path=db_path)
         chosen_stint_id = (
             active_stint["id"]
             if (active_stint and selected_swim == active_stint["swim_name"])
@@ -256,10 +267,11 @@ def render_log_tab() -> None:
             st.session_state["pending_catch_mismatch"] = {
                 "matched_stint": stint_for_time,
                 "chosen_swim": selected_swim,
+                "caught_at": caught_at_iso,
                 "payload": payload,
             }
             st.rerun()
 
-        log_catch(**payload)
+        log_catch(**payload, db_path=db_path)
         st.toast(f"Logged {carp_type} carp on {rod} rod!")
         st.rerun()
