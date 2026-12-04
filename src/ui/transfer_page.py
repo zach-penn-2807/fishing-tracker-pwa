@@ -8,6 +8,11 @@ from typing import Any
 
 import streamlit as st
 
+from src.database.env import (
+    build_backup_filename,
+    get_environment_label,
+    is_database_empty,
+)
 from src.database.transfer_db import (
     DEFAULT_DB_PATH,
     connect_db,
@@ -26,9 +31,9 @@ def apply_anomaly_edits(
 
     `edits` maps `(entity_type, ref_id, field_name) -> new_value`.
     Supported targets:
-    - ("session", temp_session_id, "start_time" | "end_time" | "lake_name" | "notes")
-    - ("stint", temp_stint_id, "swim_name" | "started_at" | "ended_at")
-    - ("catch", catch_ref, "caught_at" | "swim_name" | "rod" | "carp_type")
+- ("session", temp_session_id, "start_time" | "end_time" | "lake_name" | "notes")
+- ("stint", temp_stint_id, "swim_name" | "started_at" | "ended_at")
+- ("catch", catch_ref, "caught_at" | "swim_name" | "rod" | "carp_type")
     """
     updated = copy.deepcopy(payload)
     for s_idx, sess in enumerate(updated.get("sessions", [])):
@@ -66,6 +71,48 @@ def resolve_deflagged_refs(skip_selections: dict[str, bool]) -> set[str]:
     return {catch_ref for catch_ref, keep_flagged in skip_selections.items() if not keep_flagged}
 
 
+def should_prompt_pre_import_backup(db_path: str | Path) -> bool:
+    """Return True if the target database has any data and should prompt for a backup."""
+    return not is_database_empty(db_path)
+
+
+def build_pre_import_backup_payload(
+    db_path: str | Path,
+    is_test_mode: bool,
+    now: datetime | None = None,
+) -> tuple[str, str, str]:
+    """Build `(json_text, filename, button_label)` for the pre-import browser download."""
+    env_label = get_environment_label(is_test_mode)
+    source = (
+        "fishing_tracker_pwa_v2_test_backup"
+        if is_test_mode
+        else "fishing_tracker_pwa_v2_live_backup"
+    )
+    json_text = export_v2_bundle_json(source=source, db_path=db_path)
+    filename = build_backup_filename(is_test_mode=is_test_mode, now=now)
+    button_label = f"Download {env_label} Backup (Recommended)"
+    return json_text, filename, button_label
+
+
+def can_execute_import(
+    mode: str,
+    confirm_replace: bool,
+    needs_backup_prompt: bool,
+    backup_downloaded: bool,
+    skip_backup: bool,
+) -> bool:
+    """Pure gate deciding whether the Run Import button should be enabled."""
+    if mode == "replace" and not confirm_replace:
+        return False
+    if needs_backup_prompt and not (backup_downloaded or skip_backup):
+        return False
+    return True
+
+
+def _mark_pre_import_backup_downloaded() -> None:
+    st.session_state["transfer_pre_import_backup_downloaded"] = True
+
+
 def _get_current_value_for_anomaly(payload: dict[str, Any], flag: AnomalyFlag) -> str:
     for s_idx, sess in enumerate(payload.get("sessions", [])):
         temp_sid = str(sess.get("temp_session_id") or f"sess_{s_idx + 1:03d}")
@@ -87,7 +134,9 @@ def _get_current_value_for_anomaly(payload: dict[str, Any], flag: AnomalyFlag) -
     return ""
 
 
-def _fetch_export_filter_options(db_path: str | Path = DEFAULT_DB_PATH) -> tuple[list[str], list[tuple[int, str]]]:
+def _fetch_export_filter_options(
+    db_path: str | Path = DEFAULT_DB_PATH,
+) -> tuple[list[str], list[tuple[int, str]]]:
     conn = connect_db(db_path)
     try:
         lake_rows = conn.execute(
@@ -107,9 +156,18 @@ def _fetch_export_filter_options(db_path: str | Path = DEFAULT_DB_PATH) -> tuple
         conn.close()
 
 
-def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
-    st.title("Backup, Import & Export")
-    st.caption("Import v2.0 JSON bundles (or ETL conversions) and download filtered backups.")
+def render_transfer_page(
+    db_path: str | Path = DEFAULT_DB_PATH,
+    is_test_mode: bool = False,
+    show_title: bool = True,
+) -> None:
+    env_label = get_environment_label(is_test_mode)
+
+    if show_title:
+        st.title("Backup, Import & Export")
+        st.caption(
+            f"Active environment: **{env_label}**. Import v2.0 JSON bundles and download filtered backups."
+        )
 
     import_section, export_section = st.tabs(["Import JSON", "Export Backup"])
 
@@ -130,6 +188,7 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
                     return
                 st.session_state["transfer_loaded_sig"] = file_sig
                 st.session_state["transfer_working_payload"] = raw_payload
+                st.session_state["transfer_pre_import_backup_downloaded"] = False
 
         working_payload: dict[str, Any] | None = st.session_state.get("transfer_working_payload")
 
@@ -157,8 +216,8 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
                 )
             else:
                 st.warning(
-                    "**Replace All Mode:** All current sessions, swim stints, and catches in the database "
-                    "will be permanently replaced by this JSON file."
+                    f"**Replace All Mode ({env_label} Database):** All current sessions, swim stints, and "
+                    "catches in this database will be permanently replaced by this JSON file."
                 )
 
             preview = preview_import_bundle(working_payload, mode=mode, db_path=db_path)
@@ -236,18 +295,69 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
 
             deflagged_refs = resolve_deflagged_refs(skip_selections)
 
+            # 3. Pre-import backup prompt (skipped automatically if DB is 100% empty)
+            needs_backup_prompt = should_prompt_pre_import_backup(db_path)
+            backup_downloaded = bool(
+                st.session_state.get("transfer_pre_import_backup_downloaded", False)
+            )
+            skip_backup = False
+
+            if needs_backup_prompt:
+                st.divider()
+                if is_test_mode:
+                    st.warning(
+                        "**Pre-Import Backup Recommended (Test Backup):** Your **Test** database "
+                        "currently contains data. Download a **Test Backup** before importing, "
+                        "or opt to skip below."
+                    )
+                else:
+                    st.warning(
+                        "**Pre-Import Backup Recommended (Live Backup):** Your **Live** database "
+                        "currently contains data. Download a **Live Backup** before importing to "
+                        "protect against messy or failed imports."
+                    )
+
+                backup_json, backup_filename, backup_btn_label = build_pre_import_backup_payload(
+                    db_path=db_path,
+                    is_test_mode=is_test_mode,
+                )
+                st.download_button(
+                    label=backup_btn_label,
+                    data=backup_json,
+                    file_name=backup_filename,
+                    mime="application/json",
+                    on_click=_mark_pre_import_backup_downloaded,
+                    key="pre_import_backup_download_btn",
+                )
+                if backup_downloaded:
+                    st.success(f"{env_label} backup downloaded. You are ready to run the import.")
+
+                skip_backup = st.checkbox(
+                    "Skip backup / I already have a backup — proceed to import",
+                    value=False,
+                    key="transfer_skip_pre_import_backup",
+                )
+
             confirm_replace = True
             if mode == "replace":
                 confirm_replace = st.checkbox(
-                    "I confirm I want to overwrite all existing database data.",
+                    f"I confirm I want to overwrite all existing {env_label} database data.",
                     value=False,
                     key="confirm_replace_all_checkbox",
                 )
 
+            import_enabled = can_execute_import(
+                mode=mode,
+                confirm_replace=confirm_replace,
+                needs_backup_prompt=needs_backup_prompt,
+                backup_downloaded=backup_downloaded,
+                skip_backup=skip_backup,
+            )
+
             if st.button(
                 "Run Import",
                 type="primary",
-                disabled=(mode == "replace" and not confirm_replace),
+                disabled=not import_enabled,
                 key="run_v2_import_btn",
             ):
                 report = import_v2_bundle(
@@ -256,8 +366,9 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
                     deflagged_catch_refs=deflagged_refs,
                     db_path=db_path,
                 )
+                st.session_state["transfer_pre_import_backup_downloaded"] = False
                 st.success(
-                    f"Import complete ({report.mode}): "
+                    f"Import complete ({env_label} — {report.mode}): "
                     f"{report.sessions_inserted} sessions added ({report.sessions_reused} reused), "
                     f"{report.stints_inserted} stints added, "
                     f"{report.catches_inserted} catches imported "
@@ -267,7 +378,7 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
                 )
 
     with export_section:
-        st.subheader("Export Filtered v2.0 JSON Backup")
+        st.subheader(f"Export Filtered v2.0 JSON Backup ({env_label})")
         st.caption(
             "Download a portable v2.0 JSON file to store remotely (iCloud, Google Drive, GitHub). "
             "All notes, descriptions, swim stints, and moon metrics are preserved for re-import."
@@ -299,6 +410,11 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
             from_dt=from_iso,
             to_dt=to_iso,
             session_ids=selected_session_ids or None,
+            source=(
+                "fishing_tracker_pwa_v2_test_export"
+                if is_test_mode
+                else "fishing_tracker_pwa_v2"
+            ),
             db_path=db_path,
         )
         parsed_preview = json.loads(json_text)
@@ -306,9 +422,9 @@ def render_transfer_page(db_path: str | Path = DEFAULT_DB_PATH) -> None:
         exp_catches = sum(len(s.get("catches", [])) for s in parsed_preview.get("sessions", []))
 
         st.write(f"Ready to export **{exp_sessions}** sessions and **{exp_catches}** catches.")
-        filename = f"dad_fishing_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        filename = build_backup_filename(is_test_mode=is_test_mode)
         st.download_button(
-            label="Download v2.0 JSON Backup",
+            label=f"Download {env_label} v2.0 JSON Backup",
             data=json_text,
             file_name=filename,
             mime="application/json",
