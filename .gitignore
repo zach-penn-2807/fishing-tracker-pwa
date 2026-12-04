@@ -12,6 +12,9 @@ wheels/
 # Local SQLite database & secrets
 data/*.db
 .env
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
 
 # Legacy fishing notes ETL raw input and generated outputs
 scripts/etl/raw_notes.txt

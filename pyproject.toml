@@ -11,3 +11,8 @@ dependencies = [
     "streamlit-folium>=0.28.0",
     "streamlit-js-eval>=1.0.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
