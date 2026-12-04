@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import json
@@ -122,8 +122,11 @@ def preview_import_bundle(
 
     if prepared.errors:
         return ImportPreview(prepared=prepared, flagged_matches=[])
-
-    existing_keys = _fetch_existing_catch_keys(connect_db(db_path)) if mode == "append" else set()
+    if mode == "append":
+        with closing(connect_db(db_path)) as conn:
+            existing_keys = _fetch_existing_catch_keys(conn)
+    else:
+        existing_keys = set()
     seen_bundle_keys: set[tuple[str, int, str, str]] = set()
 
     for sess in prepared.sessions:

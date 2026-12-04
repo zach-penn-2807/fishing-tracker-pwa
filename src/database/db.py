@@ -1,69 +1,97 @@
+from __future__ import annotations
+
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 import sqlite3
 from typing import Any
 
+from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, assert_not_live_db
 from src.utils.moon import calculate_moon_details
 
-DB_PATH = Path("data/fishing.db")
+DB_PATH = LIVE_DB_PATH
 
 
-def get_connection() -> sqlite3.Connection:
+def _resolve_target_path(db_path: Path | str | None) -> Path:
+    return Path(db_path) if db_path is not None else DB_PATH
+
+
+def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     """Open a SQLite connection with Row dict-like access and foreign keys enabled."""
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
+    target = _resolve_target_path(db_path)
+    if str(target) != ":memory:":
+        target.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(target)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
-def init_db() -> None:
+def init_db(db_path: Path | str | None = None) -> None:
     """Create v2 tables and indexes if they do not already exist."""
-    with get_connection() as conn:
-        conn.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS sessions (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                lake_name TEXT NOT NULL,
-                start_time TEXT NOT NULL,
-                end_time TEXT,
-                notes TEXT
-            );
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    lake_name TEXT NOT NULL,
+                    start_time TEXT NOT NULL,
+                    end_time TEXT,
+                    notes TEXT
+                );
 
-            CREATE TABLE IF NOT EXISTS swim_stints (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id INTEGER NOT NULL,
-                swim_name TEXT NOT NULL,
-                started_at TEXT NOT NULL,
-                ended_at TEXT,
-                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-            );
+                CREATE TABLE IF NOT EXISTS swim_stints (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    swim_name TEXT NOT NULL,
+                    started_at TEXT NOT NULL,
+                    ended_at TEXT,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
+                );
 
-            CREATE TABLE IF NOT EXISTS catches (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                session_id INTEGER NOT NULL,
-                swim_stint_id INTEGER,
-                lake_name TEXT NOT NULL,
-                swim_name TEXT NOT NULL,
-                carp_type TEXT NOT NULL CHECK (carp_type IN ('Mirror', 'Common')),
-                rod TEXT NOT NULL CHECK (rod IN ('Left', 'Middle', 'Right')),
-                weight_grams INTEGER NOT NULL CHECK (weight_grams > 0),
-                caught_at TEXT NOT NULL,
-                moon_illumination_pct REAL NOT NULL,
-                moon_phase TEXT NOT NULL,
-                description TEXT,
-                notes TEXT,
-                synced INTEGER NOT NULL DEFAULT 1,
-                FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
-                FOREIGN KEY (swim_stint_id) REFERENCES swim_stints(id) ON DELETE SET NULL
-            );
+                CREATE TABLE IF NOT EXISTS catches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id INTEGER NOT NULL,
+                    swim_stint_id INTEGER,
+                    lake_name TEXT NOT NULL,
+                    swim_name TEXT NOT NULL,
+                    carp_type TEXT NOT NULL CHECK (carp_type IN ('Mirror', 'Common')),
+                    rod TEXT NOT NULL CHECK (rod IN ('Left', 'Middle', 'Right')),
+                    weight_grams INTEGER NOT NULL CHECK (weight_grams > 0),
+                    caught_at TEXT NOT NULL,
+                    moon_illumination_pct REAL NOT NULL,
+                    moon_phase TEXT NOT NULL,
+                    description TEXT,
+                    notes TEXT,
+                    synced INTEGER NOT NULL DEFAULT 1,
+                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
+                    FOREIGN KEY (swim_stint_id) REFERENCES swim_stints(id) ON DELETE SET NULL
+                );
 
-            CREATE INDEX IF NOT EXISTS idx_catches_lake_swim ON catches(lake_name, swim_name);
-            CREATE INDEX IF NOT EXISTS idx_catches_carp_rod ON catches(carp_type, rod);
-            CREATE INDEX IF NOT EXISTS idx_catches_weight ON catches(weight_grams);
-            CREATE INDEX IF NOT EXISTS idx_catches_moon ON catches(moon_phase);
-            """
-        )
+                CREATE INDEX IF NOT EXISTS idx_catches_lake_swim ON catches(lake_name, swim_name);
+                CREATE INDEX IF NOT EXISTS idx_catches_carp_rod ON catches(carp_type, rod);
+                CREATE INDEX IF NOT EXISTS idx_catches_weight ON catches(weight_grams);
+                CREATE INDEX IF NOT EXISTS idx_catches_moon ON catches(moon_phase);
+                """
+            )
+
+
+def clear_test_database(
+    db_path: Path | str = TEST_DB_PATH,
+    live_db_path: Path | str = LIVE_DB_PATH,
+) -> None:
+    """Delete all rows from the test database while preserving its schema.
+
+    Refuses to run if ``db_path`` resolves to the live database.
+    """
+    assert_not_live_db(db_path, live_db_path=live_db_path)
+    init_db(db_path)
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute("DELETE FROM catches;")
+            conn.execute("DELETE FROM swim_stints;")
+            conn.execute("DELETE FROM sessions;")
 
 
 # --- Session & Swim Stint Lifecycle ---
@@ -73,32 +101,41 @@ def start_session(
     starting_swim: str,
     start_time: str | None = None,
     notes: str = "",
+    db_path: Path | str | None = None,
 ) -> int:
     """Start a new session and open its initial swim stint."""
     ts = start_time or datetime.now().isoformat(timespec="minutes")
-    with get_connection() as conn:
-        # Close any lingering active session cleanly at the new start time
-        active = conn.execute(
-            "SELECT id FROM sessions WHERE end_time IS NULL ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        if active:
-            end_session(active["id"], end_time=ts)
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            # Close any lingering active session cleanly at the new start time
+            active = conn.execute(
+                "SELECT id FROM sessions WHERE end_time IS NULL ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+            if active:
+                conn.execute(
+                    "UPDATE swim_stints SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL",
+                    (ts, active["id"]),
+                )
+                conn.execute(
+                    "UPDATE sessions SET end_time = ? WHERE id = ? AND end_time IS NULL",
+                    (ts, active["id"]),
+                )
 
-        cur = conn.execute(
-            "INSERT INTO sessions (lake_name, start_time, notes) VALUES (?, ?, ?)",
-            (lake_name.strip(), ts, notes.strip()),
-        )
-        session_id = int(cur.lastrowid)
-        conn.execute(
-            "INSERT INTO swim_stints (session_id, swim_name, started_at) VALUES (?, ?, ?)",
-            (session_id, starting_swim.strip(), ts),
-        )
-        return session_id
+            cur = conn.execute(
+                "INSERT INTO sessions (lake_name, start_time, notes) VALUES (?, ?, ?)",
+                (lake_name.strip(), ts, notes.strip()),
+            )
+            session_id = int(cur.lastrowid)
+            conn.execute(
+                "INSERT INTO swim_stints (session_id, swim_name, started_at) VALUES (?, ?, ?)",
+                (session_id, starting_swim.strip(), ts),
+            )
+            return session_id
 
 
-def get_active_session() -> dict[str, Any] | None:
+def get_active_session(db_path: Path | str | None = None) -> dict[str, Any] | None:
     """Return the active session merged with its current open swim stint, if any."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         session = conn.execute(
             "SELECT * FROM sessions WHERE end_time IS NULL ORDER BY id DESC LIMIT 1"
         ).fetchone()
@@ -123,55 +160,65 @@ def switch_swim(
     session_id: int,
     new_swim_name: str,
     switched_at: str | None = None,
+    db_path: Path | str | None = None,
 ) -> int:
     """Close the current open swim stint at switched_at and open a new stint."""
     ts = switched_at or datetime.now().isoformat(timespec="minutes")
     clean_swim = new_swim_name.strip()
 
-    with get_connection() as conn:
-        current_stint = conn.execute(
-            """
-            SELECT * FROM swim_stints
-            WHERE session_id = ? AND ended_at IS NULL
-            ORDER BY id DESC LIMIT 1
-            """,
-            (session_id,),
-        ).fetchone()
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            current_stint = conn.execute(
+                """
+                SELECT * FROM swim_stints
+                WHERE session_id = ? AND ended_at IS NULL
+                ORDER BY id DESC LIMIT 1
+                """,
+                (session_id,),
+            ).fetchone()
 
-        if current_stint:
-            if ts < current_stint["started_at"]:
-                raise ValueError(
-                    f"Switch time ({ts}) cannot be earlier than current swim start ({current_stint['started_at']})."
+            if current_stint:
+                if ts < current_stint["started_at"]:
+                    raise ValueError(
+                        f"Switch time ({ts}) cannot be earlier than current swim start ({current_stint['started_at']})."
+                    )
+                conn.execute(
+                    "UPDATE swim_stints SET ended_at = ? WHERE id = ?",
+                    (ts, current_stint["id"]),
                 )
-            conn.execute(
-                "UPDATE swim_stints SET ended_at = ? WHERE id = ?",
-                (ts, current_stint["id"]),
+
+            cur = conn.execute(
+                "INSERT INTO swim_stints (session_id, swim_name, started_at) VALUES (?, ?, ?)",
+                (session_id, clean_swim, ts),
             )
-
-        cur = conn.execute(
-            "INSERT INTO swim_stints (session_id, swim_name, started_at) VALUES (?, ?, ?)",
-            (session_id, clean_swim, ts),
-        )
-        return int(cur.lastrowid)
+            return int(cur.lastrowid)
 
 
-def end_session(session_id: int, end_time: str | None = None) -> None:
+def end_session(
+    session_id: int,
+    end_time: str | None = None,
+    db_path: Path | str | None = None,
+) -> None:
     """Close an active session and its currently open swim stint."""
     ts = end_time or datetime.now().isoformat(timespec="minutes")
-    with get_connection() as conn:
-        conn.execute(
-            "UPDATE swim_stints SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL",
-            (ts, session_id),
-        )
-        conn.execute(
-            "UPDATE sessions SET end_time = ? WHERE id = ? AND end_time IS NULL",
-            (ts, session_id),
-        )
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                "UPDATE swim_stints SET ended_at = ? WHERE session_id = ? AND ended_at IS NULL",
+                (ts, session_id),
+            )
+            conn.execute(
+                "UPDATE sessions SET end_time = ? WHERE id = ? AND end_time IS NULL",
+                (ts, session_id),
+            )
 
 
-def get_session_stints(session_id: int) -> list[dict[str, Any]]:
+def get_session_stints(
+    session_id: int,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
     """Return all swim stints for a session in chronological order."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT * FROM swim_stints
@@ -183,9 +230,13 @@ def get_session_stints(session_id: int) -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
-def find_stint_for_timestamp(session_id: int, caught_at_iso: str) -> dict[str, Any] | None:
+def find_stint_for_timestamp(
+    session_id: int,
+    caught_at_iso: str,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
     """Find which swim stint in the session covers the given catch timestamp."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         row = conn.execute(
             """
             SELECT * FROM swim_stints
@@ -215,6 +266,7 @@ def log_catch(
     moon_phase: str | None = None,
     description: str = "",
     notes: str = "",
+    db_path: Path | str | None = None,
 ) -> int:
     """Insert a carp catch record with automatic moon illumination % and phase."""
     ts = caught_at or datetime.now().isoformat(timespec="minutes")
@@ -223,37 +275,38 @@ def log_catch(
         moon_illumination_pct = moon_info["illumination_pct"]
         moon_phase = moon_info["phase_name"]
 
-    with get_connection() as conn:
-        cur = conn.execute(
-            """
-            INSERT INTO catches (
-                session_id, swim_stint_id, lake_name, swim_name,
-                carp_type, rod, weight_grams, caught_at,
-                moon_illumination_pct, moon_phase, description, notes
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute(
+                """
+                INSERT INTO catches (
+                    session_id, swim_stint_id, lake_name, swim_name,
+                    carp_type, rod, weight_grams, caught_at,
+                    moon_illumination_pct, moon_phase, description, notes
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id,
+                    swim_stint_id,
+                    lake_name.strip(),
+                    swim_name.strip(),
+                    carp_type,
+                    rod,
+                    int(weight_grams),
+                    ts,
+                    float(moon_illumination_pct),
+                    moon_phase,
+                    description.strip(),
+                    notes.strip(),
+                ),
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                session_id,
-                swim_stint_id,
-                lake_name.strip(),
-                swim_name.strip(),
-                carp_type,
-                rod,
-                int(weight_grams),
-                ts,
-                float(moon_illumination_pct),
-                moon_phase,
-                description.strip(),
-                notes.strip(),
-            ),
-        )
-        return int(cur.lastrowid)
+            return int(cur.lastrowid)
 
 
-def get_all_sessions() -> list[dict[str, Any]]:
+def get_all_sessions(db_path: Path | str | None = None) -> list[dict[str, Any]]:
     """Return all sessions newest first with catch counts and swims fished."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT
@@ -270,9 +323,9 @@ def get_all_sessions() -> list[dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
-def get_known_lakes() -> list[str]:
+def get_known_lakes(db_path: Path | str | None = None) -> list[str]:
     """Return distinct lake names sorted alphabetically."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(
             """
             SELECT DISTINCT lake_name FROM (
@@ -286,9 +339,12 @@ def get_known_lakes() -> list[str]:
         return [r["lake_name"] for r in rows]
 
 
-def get_swims_for_lake(lake_name: str | None = None) -> list[str]:
+def get_swims_for_lake(
+    lake_name: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[str]:
     """Return distinct swim names (optionally scoped to a specific lake)."""
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         if lake_name:
             rows = conn.execute(
                 """
@@ -327,6 +383,7 @@ def query_catches(
     moon_phase: str | None = None,
     min_grams: int | None = None,
     max_grams: int | None = None,
+    db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
     """Query catches with optional compound filters (size > X / < Y, lake, swim, rod, variety, moon)."""
     clauses: list[str] = []
@@ -360,7 +417,7 @@ def query_catches(
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     sql = f"SELECT * FROM catches {where_sql} ORDER BY caught_at DESC, id DESC"
 
-    with get_connection() as conn:
+    with closing(get_connection(db_path)) as conn:
         rows = conn.execute(sql, params).fetchall()
         return [dict(r) for r in rows]
 
