@@ -5,19 +5,30 @@ from pathlib import Path
 import streamlit as st
 
 from src.database.db import (
+    delete_catch,
+    delete_session,
+    delete_swim_stint,
     end_session,
     find_stint_for_timestamp,
     get_active_session,
     get_known_lakes,
+    get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
     log_catch,
+    query_catches,
     start_session,
     switch_swim,
+    update_catch,
+    update_session,
+    update_swim_stint,
 )
 from src.ui.formatting import (
     format_duration,
     format_time_window,
+    format_weight,
+    grams_to_kg,
+    grams_to_lb_oz,
     kg_to_grams,
     lb_oz_to_grams,
 )
@@ -29,6 +40,330 @@ def _combine_today_time(picked_time: time) -> str:
     now = datetime.now()
     combined = datetime.combine(now.date(), picked_time)
     return combined.isoformat(timespec="minutes")
+
+
+def _parse_iso_dt(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    return datetime.fromisoformat(value)
+
+
+def _format_iso_minute(dt: datetime) -> str:
+    return dt.replace(second=0, microsecond=0).isoformat(timespec="minutes")
+
+
+def _render_active_session_editor(
+    active_session: dict,
+    stint_count: int,
+    catch_count: int,
+    db_path: Path | str | None = None,
+) -> None:
+    session_id = int(active_session["id"])
+    start_dt = _parse_iso_dt(active_session["start_time"]) or datetime.now()
+    known_lakes = get_known_lakes(db_path=db_path)
+    lake_options = list(dict.fromkeys(([active_session["lake_name"]] + known_lakes)))
+
+    with st.container(border=True):
+        st.caption(f"Editing Active Session #{session_id}")
+        lake_choice = st.selectbox(
+            "Lake",
+            options=lake_options + ["+ New Lake..."],
+            index=0,
+            key=f"log_sess_lake_sel_{session_id}",
+        )
+        lake_name = (
+            st.text_input(
+                "Lake Name",
+                value=active_session["lake_name"],
+                key=f"log_sess_lake_txt_{session_id}",
+            )
+            if lake_choice == "+ New Lake..."
+            else lake_choice
+        )
+
+        c1, c2 = st.columns(2)
+        with c1:
+            start_d = st.date_input("Start Date", value=start_dt.date(), key=f"log_sess_sd_{session_id}")
+        with c2:
+            start_t = st.time_input(
+                "Start Time",
+                value=start_dt.time().replace(second=0, microsecond=0),
+                key=f"log_sess_st_{session_id}",
+            )
+
+        notes_val = st.text_input(
+            "Session Notes",
+            value=active_session.get("notes") or "",
+            key=f"log_sess_notes_{session_id}",
+        )
+        start_iso = _format_iso_minute(datetime.combine(start_d, start_t))
+
+        b_save, b_del, b_close = st.columns(3)
+        with b_save:
+            if st.button("Save Session", type="primary", use_container_width=True, key=f"log_sess_save_{session_id}"):
+                try:
+                    update_session(
+                        session_id=session_id,
+                        lake_name=lake_name,
+                        start_time=start_iso,
+                        end_time=None,
+                        notes=notes_val,
+                        db_path=db_path,
+                    )
+                    st.session_state.pop(f"log_edit_sess_{session_id}", None)
+                    st.session_state.pop(f"log_confirm_del_sess_{session_id}", None)
+                    st.rerun()
+                except ValueError as err:
+                    st.error(str(err))
+        with b_del:
+            if st.button("Delete...", use_container_width=True, key=f"log_sess_del_btn_{session_id}"):
+                st.session_state[f"log_confirm_del_sess_{session_id}"] = True
+                st.rerun()
+        with b_close:
+            if st.button("Close", use_container_width=True, key=f"log_sess_close_{session_id}"):
+                st.session_state.pop(f"log_edit_sess_{session_id}", None)
+                st.session_state.pop(f"log_confirm_del_sess_{session_id}", None)
+                st.rerun()
+
+        if st.session_state.get(f"log_confirm_del_sess_{session_id}"):
+            st.warning(
+                f"Deleting this active session will also remove **{stint_count}** swim stint(s) and **{catch_count}** catch(es)."
+            )
+            if st.button("Confirm Delete Session", type="primary", key=f"log_sess_confirm_del_{session_id}"):
+                delete_session(session_id, db_path=db_path)
+                st.session_state.pop(f"log_edit_sess_{session_id}", None)
+                st.session_state.pop(f"log_confirm_del_sess_{session_id}", None)
+                st.rerun()
+
+
+def _render_active_stint_editor(
+    stint: dict,
+    session_id: int,
+    lake_name: str,
+    stint_catch_count: int,
+    db_path: Path | str | None = None,
+) -> None:
+    stint_id = int(stint["id"])
+    start_dt = _parse_iso_dt(stint["started_at"]) or datetime.now()
+    prev_stint = get_previous_stint(session_id, excluding_stint_id=stint_id, db_path=db_path)
+    known_swims = get_swims_for_lake(lake_name, db_path=db_path)
+    swim_options = list(dict.fromkeys(([stint["swim_name"]] + known_swims)))
+
+    with st.container(border=True):
+        st.caption(f"Editing Active Swim Stint: {stint['swim_name']}")
+        swim_choice = st.selectbox(
+            "Swim",
+            options=swim_options + ["+ New Swim..."],
+            index=0,
+            key=f"log_stint_swim_sel_{stint_id}",
+        )
+        swim_name = (
+            st.text_input("Swim Name", value=stint["swim_name"], key=f"log_stint_swim_txt_{stint_id}")
+            if swim_choice == "+ New Swim..."
+            else swim_choice
+        )
+
+        c1, c2 = st.columns(2)
+        with c1:
+            start_d = st.date_input("Stint Start Date", value=start_dt.date(), key=f"log_stint_sd_{stint_id}")
+        with c2:
+            start_t = st.time_input(
+                "Stint Start Time",
+                value=start_dt.time().replace(second=0, microsecond=0),
+                key=f"log_stint_st_{stint_id}",
+            )
+        start_iso = _format_iso_minute(datetime.combine(start_d, start_t))
+
+        b_save, b_del, b_close = st.columns(3)
+        with b_save:
+            if st.button("Save Stint", type="primary", use_container_width=True, key=f"log_stint_save_{stint_id}"):
+                try:
+                    update_swim_stint(
+                        stint_id=stint_id,
+                        swim_name=swim_name,
+                        started_at=start_iso,
+                        ended_at=None,
+                        db_path=db_path,
+                    )
+                    st.session_state.pop(f"log_edit_stint_{stint_id}", None)
+                    st.session_state.pop(f"log_confirm_del_stint_{stint_id}", None)
+                    st.rerun()
+                except ValueError as err:
+                    st.error(str(err))
+        with b_del:
+            if st.button("Delete...", use_container_width=True, key=f"log_stint_del_btn_{stint_id}"):
+                st.session_state[f"log_confirm_del_stint_{stint_id}"] = True
+                st.rerun()
+        with b_close:
+            if st.button("Close", use_container_width=True, key=f"log_stint_close_{stint_id}"):
+                st.session_state.pop(f"log_edit_stint_{stint_id}", None)
+                st.session_state.pop(f"log_confirm_del_stint_{stint_id}", None)
+                st.rerun()
+
+        if st.session_state.get(f"log_confirm_del_stint_{stint_id}"):
+            if prev_stint:
+                st.warning(
+                    f"Deleting the active swim stint will return you to the previous stint "
+                    f"(**{prev_stint['swim_name']}**) and remove **{stint_catch_count}** catch(es) in this stint."
+                )
+            else:
+                st.warning(
+                    f"Deleting the active swim stint will remove **{stint_catch_count}** catch(es) "
+                    f"in this stint (no previous stint exists in this session)."
+                )
+            if st.button("Confirm Delete Stint", type="primary", key=f"log_stint_confirm_del_{stint_id}"):
+                delete_swim_stint(stint_id, db_path=db_path)
+                st.session_state.pop(f"log_edit_stint_{stint_id}", None)
+                st.session_state.pop(f"log_confirm_del_stint_{stint_id}", None)
+                st.rerun()
+
+
+def _render_log_catch_editor(
+    catch: dict,
+    session_id: int,
+    swim_options: list[str],
+    db_path: Path | str | None = None,
+) -> None:
+    catch_id = int(catch["id"])
+    caught_dt = _parse_iso_dt(catch["caught_at"]) or datetime.now()
+    stints = get_session_stints(session_id, db_path=db_path)
+    stint_by_id = {int(s["id"]): s for s in stints}
+
+    mismatch_key = f"log_catch_mismatch_{catch_id}"
+    pending_mismatch = st.session_state.get(mismatch_key)
+    if pending_mismatch:
+        matched_stint = pending_mismatch["matched_stint"]
+        window_str = format_time_window(matched_stint["started_at"], matched_stint["ended_at"])
+        st.warning(
+            f"Updated catch time (**{pending_mismatch['caught_at'][-5:]}**) matches stint "
+            f"**{matched_stint['swim_name']}** ({window_str}). Reassign catch to **{matched_stint['swim_name']}**?"
+        )
+        m_yes, m_no = st.columns(2)
+        with m_yes:
+            if st.button(f"Yes — Move to {matched_stint['swim_name']}", type="primary", use_container_width=True, key=f"log_cm_yes_{catch_id}"):
+                update_catch(
+                    catch_id=catch_id,
+                    carp_type=catch["carp_type"],
+                    rod=catch["rod"],
+                    weight_grams=int(catch["weight_grams"]),
+                    swim_name=matched_stint["swim_name"],
+                    caught_at=catch["caught_at"],
+                    description=catch.get("description") or "",
+                    notes=catch.get("notes") or "",
+                    swim_stint_id=int(matched_stint["id"]),
+                    db_path=db_path,
+                )
+                st.session_state.pop(mismatch_key, None)
+                st.session_state.pop(f"log_edit_catch_{catch_id}", None)
+                st.rerun()
+        with m_no:
+            if st.button("No — Keep Current Swim", use_container_width=True, key=f"log_cm_no_{catch_id}"):
+                st.session_state.pop(mismatch_key, None)
+                st.session_state.pop(f"log_edit_catch_{catch_id}", None)
+                st.rerun()
+        return
+
+    with st.container(border=True):
+        st.caption(f"Editing Catch #{catch_id}")
+        carp_type = st.segmented_control(
+            "Carp Type",
+            options=["Mirror", "Common"],
+            default=catch["carp_type"],
+            key=f"log_ce_type_{catch_id}",
+        )
+        rod = st.segmented_control(
+            "Rod",
+            options=["Left", "Middle", "Right"],
+            default=catch["rod"],
+            key=f"log_ce_rod_{catch_id}",
+        )
+
+        unit_mode = st.radio(
+            "Weight Input Unit",
+            options=["lb", "kg"],
+            format_func=lambda u: "UK lb / oz" if u == "lb" else "Kilograms (kg)",
+            horizontal=True,
+            key=f"log_ce_unit_{catch_id}",
+        )
+        if unit_mode == "lb":
+            init_lb, init_oz = grams_to_lb_oz(int(catch["weight_grams"]))
+            w1, w2 = st.columns(2)
+            with w1:
+                lbs = st.number_input("Pounds (lb)", min_value=0, max_value=100, value=init_lb, step=1, key=f"log_ce_lb_{catch_id}")
+            with w2:
+                oz = st.number_input("Ounces (oz)", min_value=0, max_value=15, value=init_oz, step=1, key=f"log_ce_oz_{catch_id}")
+            new_grams = lb_oz_to_grams(int(lbs), int(oz))
+        else:
+            init_kg = grams_to_kg(int(catch["weight_grams"]))
+            kg_val = st.number_input("Weight (kg)", min_value=0.05, max_value=50.0, value=init_kg, step=0.05, key=f"log_ce_kg_{catch_id}")
+            new_grams = kg_to_grams(float(kg_val))
+
+        swims_list = list(dict.fromkeys(([catch["swim_name"]] + swim_options)))
+        swim_idx = swims_list.index(catch["swim_name"]) if catch["swim_name"] in swims_list else 0
+        new_swim = st.selectbox("Swim", options=swims_list, index=swim_idx, key=f"log_ce_swim_{catch_id}")
+
+        catch_t = st.time_input(
+            "Time of Catch",
+            value=caught_dt.time().replace(second=0, microsecond=0),
+            key=f"log_ce_t_{catch_id}",
+        )
+        new_caught_at = _combine_today_time(catch_t)
+
+        desc_val = st.text_input("Fish Description", value=catch.get("description") or "", key=f"log_ce_desc_{catch_id}")
+        notes_val = st.text_input("Notes", value=catch.get("notes") or "", key=f"log_ce_notes_{catch_id}")
+
+        b_save, b_del, b_close = st.columns(3)
+        with b_save:
+            if st.button("Save Catch", type="primary", use_container_width=True, key=f"log_ce_save_{catch_id}"):
+                if not carp_type or not rod:
+                    st.error("Please select both Carp Type and Rod.")
+                elif new_grams <= 0:
+                    st.error("Weight must be greater than zero.")
+                else:
+                    matching_stint = next(
+                        (s for s in stints if s["swim_name"] == new_swim and (catch.get("swim_stint_id") in stint_by_id and s["id"] == catch.get("swim_stint_id"))),
+                        None,
+                    )
+                    target_stint_id = matching_stint["id"] if matching_stint else catch.get("swim_stint_id")
+                    outcome = update_catch(
+                        catch_id=catch_id,
+                        carp_type=carp_type,
+                        rod=rod,
+                        weight_grams=new_grams,
+                        swim_name=new_swim,
+                        caught_at=new_caught_at,
+                        description=desc_val,
+                        notes=notes_val,
+                        swim_stint_id=target_stint_id,
+                        db_path=db_path,
+                    )
+                    if outcome["stint_mismatch"]:
+                        st.session_state[mismatch_key] = {
+                            "matched_stint": outcome["stint_mismatch"],
+                            "caught_at": new_caught_at,
+                        }
+                        st.rerun()
+                    st.session_state.pop(f"log_edit_catch_{catch_id}", None)
+                    st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
+                    st.rerun()
+        with b_del:
+            if st.button("Delete...", use_container_width=True, key=f"log_ce_del_btn_{catch_id}"):
+                st.session_state[f"log_confirm_del_catch_{catch_id}"] = True
+                st.rerun()
+        with b_close:
+            if st.button("Close", use_container_width=True, key=f"log_ce_close_{catch_id}"):
+                st.session_state.pop(f"log_edit_catch_{catch_id}", None)
+                st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
+                st.session_state.pop(mismatch_key, None)
+                st.rerun()
+
+        if st.session_state.get(f"log_confirm_del_catch_{catch_id}"):
+            st.warning("Permanently delete this catch?")
+            if st.button("Confirm Delete Catch", type="primary", key=f"log_ce_confirm_del_{catch_id}"):
+                delete_catch(catch_id, db_path=db_path)
+                st.session_state.pop(f"log_edit_catch_{catch_id}", None)
+                st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
+                st.rerun()
 
 
 def render_log_tab(db_path: Path | str | None = None) -> None:
@@ -86,16 +421,55 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
         return
 
     # --- 2. ACTIVE SESSION HEADER & SWIM SWITCHER ---
-    session_id = active_session["id"]
+    session_id = int(active_session["id"])
     lake_name = active_session["lake_name"]
     active_stint = active_session.get("active_stint")
     current_swim = active_stint["swim_name"] if active_stint else "Unknown Swim"
     session_stints = get_session_stints(session_id, db_path=db_path)
+    session_catches = query_catches(session_id=session_id, db_path=db_path)
 
-    st.success(
-        f"**{lake_name}** • Active Swim: **{current_swim}** "
-        f"(Session: {format_duration(active_session['start_time'])})"
-    )
+    hdr_left, hdr_edit_sess, hdr_edit_stint = st.columns([4, 1, 1])
+    with hdr_left:
+        st.success(
+            f"**{lake_name}** • Active Swim: **{current_swim}** "
+            f"(Session: {format_duration(active_session['start_time'])})"
+        )
+    with hdr_edit_sess:
+        st.write("")
+        if st.button("Edit", key=f"btn_log_edit_sess_{session_id}", use_container_width=True):
+            st.session_state[f"log_edit_sess_{session_id}"] = not st.session_state.get(
+                f"log_edit_sess_{session_id}", False
+            )
+            st.rerun()
+    with hdr_edit_stint:
+        st.write("")
+        if active_stint and st.button("Edit", key=f"btn_log_edit_stint_{active_stint['id']}", use_container_width=True):
+            st.session_state[f"log_edit_stint_{active_stint['id']}"] = not st.session_state.get(
+                f"log_edit_stint_{active_stint['id']}", False
+            )
+            st.rerun()
+
+    if st.session_state.get(f"log_edit_sess_{session_id}"):
+        _render_active_session_editor(
+            active_session=active_session,
+            stint_count=len(session_stints),
+            catch_count=len(session_catches),
+            db_path=db_path,
+        )
+
+    if active_stint and st.session_state.get(f"log_edit_stint_{active_stint['id']}"):
+        stint_catches = [
+            c for c in session_catches
+            if c["swim_stint_id"] == active_stint["id"]
+            or (c["swim_stint_id"] is None and c["swim_name"] == active_stint["swim_name"])
+        ]
+        _render_active_stint_editor(
+            stint=active_stint,
+            session_id=session_id,
+            lake_name=lake_name,
+            stint_catch_count=len(stint_catches),
+            db_path=db_path,
+        )
 
     with st.expander("Switch Swim / End Session", expanded=False):
         st.caption(
@@ -205,7 +579,6 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
         kg_val = st.number_input("Weight (kg)", min_value=0.1, max_value=50.0, value=5.50, step=0.05)
         weight_grams = kg_to_grams(float(kg_val))
 
-    # Swim selector (defaults to active swim, allows switching to any session/lake swim)
     session_swim_names = list(
         dict.fromkeys(
             [s["swim_name"] for s in session_stints] + get_swims_for_lake(lake_name, db_path=db_path)
@@ -240,7 +613,6 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
             st.error("Weight must be greater than zero.")
             return
 
-        # Determine stint ID for selected swim and check retroactive timestamp match
         stint_for_time = find_stint_for_timestamp(session_id, caught_at_iso, db_path=db_path)
         chosen_stint_id = (
             active_stint["id"]
@@ -275,3 +647,38 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
         log_catch(**payload, db_path=db_path)
         st.toast(f"Logged {carp_type} carp on {rod} rod!")
         st.rerun()
+
+    # --- 5. RECENT CATCHES IN ACTIVE SESSION ---
+    if session_catches:
+        st.divider()
+        st.subheader("Active Session Catches")
+        for c in session_catches:
+            catch_id = int(c["id"])
+            catch_time = datetime.fromisoformat(c["caught_at"]).strftime("%H:%M")
+            moon_str = format_moon_label(c["moon_illumination_pct"], c["moon_phase"])
+            with st.container(border=True):
+                c_left, c_right = st.columns([5, 1])
+                with c_left:
+                    st.markdown(
+                        f"**{c['carp_type']} Carp** • **{format_weight(c['weight_grams'], 'lb')}** "
+                        f"— **{c['rod']} Rod** (`{c['swim_name']}` @ `{catch_time}`)"
+                    )
+                with c_right:
+                    if st.button("Edit", key=f"btn_log_edit_catch_{catch_id}", use_container_width=True):
+                        st.session_state[f"log_edit_catch_{catch_id}"] = not st.session_state.get(
+                            f"log_edit_catch_{catch_id}", False
+                        )
+                        st.rerun()
+                st.caption(f"Moon: {moon_str}")
+                if c.get("description"):
+                    st.write(f"Fish: {c['description']}")
+                if c.get("notes"):
+                    st.caption(f"Notes: {c['notes']}")
+
+                if st.session_state.get(f"log_edit_catch_{catch_id}"):
+                    _render_log_catch_editor(
+                        catch=c,
+                        session_id=session_id,
+                        swim_options=session_swim_names,
+                        db_path=db_path,
+                    )
