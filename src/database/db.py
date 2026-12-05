@@ -11,6 +11,9 @@ from src.utils.moon import calculate_moon_details
 
 DB_PATH = LIVE_DB_PATH
 
+VALID_CARP_TYPES = ("Mirror", "Common")
+VALID_RODS = ("Left", "Middle", "Right")
+
 
 def _resolve_target_path(db_path: Path | str | None) -> Path:
     return Path(db_path) if db_path is not None else DB_PATH
@@ -107,7 +110,6 @@ def start_session(
     ts = start_time or datetime.now().isoformat(timespec="minutes")
     with closing(get_connection(db_path)) as conn:
         with conn:
-            # Close any lingering active session cleanly at the new start time
             active = conn.execute(
                 "SELECT id FROM sessions WHERE end_time IS NULL ORDER BY id DESC LIMIT 1"
             ).fetchone()
@@ -213,6 +215,190 @@ def end_session(
             )
 
 
+def get_session_by_id(session_id: int, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    """Return a single session row by ID, or None if not found."""
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def get_stint_by_id(stint_id: int, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    """Return a single swim stint row by ID, or None if not found."""
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute("SELECT * FROM swim_stints WHERE id = ?", (stint_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def get_catch_by_id(catch_id: int, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    """Return a single catch row by ID, or None if not found."""
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute("SELECT * FROM catches WHERE id = ?", (catch_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def get_previous_stint(
+    session_id: int,
+    excluding_stint_id: int,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Return the most recent earlier swim stint in a session before excluding_stint_id."""
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            """
+            SELECT * FROM swim_stints
+            WHERE session_id = ? AND id != ?
+            ORDER BY started_at DESC, id DESC
+            LIMIT 1
+            """,
+            (session_id, excluding_stint_id),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def update_session(
+    session_id: int,
+    lake_name: str,
+    start_time: str,
+    end_time: str | None = None,
+    notes: str = "",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Update an existing session's lake, timestamps, and notes."""
+    clean_lake = lake_name.strip()
+    if not clean_lake:
+        raise ValueError("Lake name cannot be empty.")
+    if end_time and end_time < start_time:
+        raise ValueError("End time cannot be earlier than start time.")
+
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute(
+                """
+                UPDATE sessions
+                SET lake_name = ?, start_time = ?, end_time = ?, notes = ?
+                WHERE id = ?
+                """,
+                (clean_lake, start_time, end_time or None, notes.strip(), session_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"Session {session_id} not found.")
+
+    updated = get_session_by_id(session_id, db_path=db_path)
+    assert updated is not None
+    return updated
+
+
+def delete_session(
+    session_id: int,
+    db_path: Path | str | None = None,
+) -> dict[str, int]:
+    """Delete a session and its child stints and catches. Returns deleted counts."""
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            existing = conn.execute("SELECT id FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            if not existing:
+                raise LookupError(f"Session {session_id} not found.")
+
+            catches_deleted = conn.execute(
+                "DELETE FROM catches WHERE session_id = ?",
+                (session_id,),
+            ).rowcount
+            stints_deleted = conn.execute(
+                "DELETE FROM swim_stints WHERE session_id = ?",
+                (session_id,),
+            ).rowcount
+            conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+
+            return {
+                "sessions": 1,
+                "swim_stints": int(stints_deleted),
+                "catches": int(catches_deleted),
+            }
+
+
+def update_swim_stint(
+    stint_id: int,
+    swim_name: str,
+    started_at: str,
+    ended_at: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Update a swim stint's name and time window."""
+    clean_swim = swim_name.strip()
+    if not clean_swim:
+        raise ValueError("Swim name cannot be empty.")
+    if ended_at and ended_at < started_at:
+        raise ValueError("Stint end time cannot be earlier than start time.")
+
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute(
+                """
+                UPDATE swim_stints
+                SET swim_name = ?, started_at = ?, ended_at = ?
+                WHERE id = ?
+                """,
+                (clean_swim, started_at, ended_at or None, stint_id),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"Swim stint {stint_id} not found.")
+
+    updated = get_stint_by_id(stint_id, db_path=db_path)
+    assert updated is not None
+    return updated
+
+
+def delete_swim_stint(
+    stint_id: int,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Delete a swim stint and its catches. If active, reopen the previous stint if one exists."""
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            stint = conn.execute("SELECT * FROM swim_stints WHERE id = ?", (stint_id,)).fetchone()
+            if not stint:
+                raise LookupError(f"Swim stint {stint_id} not found.")
+
+            session_id = int(stint["session_id"])
+            was_active = stint["ended_at"] is None
+
+            catches_deleted = conn.execute(
+                "DELETE FROM catches WHERE swim_stint_id = ?",
+                (stint_id,),
+            ).rowcount
+            conn.execute("DELETE FROM swim_stints WHERE id = ?", (stint_id,))
+
+            restored_stint: dict[str, Any] | None = None
+            if was_active:
+                prev = conn.execute(
+                    """
+                    SELECT * FROM swim_stints
+                    WHERE session_id = ?
+                    ORDER BY started_at DESC, id DESC
+                    LIMIT 1
+                    """,
+                    (session_id,),
+                ).fetchone()
+                if prev:
+                    conn.execute(
+                        "UPDATE swim_stints SET ended_at = NULL WHERE id = ?",
+                        (prev["id"],),
+                    )
+                    restored_row = conn.execute(
+                        "SELECT * FROM swim_stints WHERE id = ?",
+                        (prev["id"],),
+                    ).fetchone()
+                    restored_stint = dict(restored_row) if restored_row else None
+
+            return {
+                "deleted_stint_id": stint_id,
+                "session_id": session_id,
+                "was_active": was_active,
+                "catches_deleted": int(catches_deleted),
+                "restored_stint": restored_stint,
+            }
+
+
 def get_session_stints(
     session_id: int,
     db_path: Path | str | None = None,
@@ -251,7 +437,7 @@ def find_stint_for_timestamp(
         return dict(row) if row else None
 
 
-# --- Catch Logging & Lookup Helpers ---
+# --- Catch Logging, Editing, Deletion & Lookup Helpers ---
 
 def log_catch(
     session_id: int,
@@ -302,6 +488,114 @@ def log_catch(
                 ),
             )
             return int(cur.lastrowid)
+
+
+def update_catch(
+    catch_id: int,
+    carp_type: str,
+    rod: str,
+    weight_grams: int,
+    swim_name: str,
+    caught_at: str,
+    description: str = "",
+    notes: str = "",
+    swim_stint_id: int | None = ...,  # type: ignore[assignment]
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Update an existing catch, recalculating moon data when caught_at changes.
+
+    Returns a dict with ``catch`` and optional ``stint_mismatch`` when ``caught_at``
+    falls inside a different stint in the same session.
+    """
+    if carp_type not in VALID_CARP_TYPES:
+        raise ValueError(f"Invalid carp_type: {carp_type}")
+    if rod not in VALID_RODS:
+        raise ValueError(f"Invalid rod: {rod}")
+    if int(weight_grams) <= 0:
+        raise ValueError("Weight must be greater than zero.")
+    clean_swim = swim_name.strip()
+    if not clean_swim:
+        raise ValueError("Swim name cannot be empty.")
+
+    existing = get_catch_by_id(catch_id, db_path=db_path)
+    if not existing:
+        raise LookupError(f"Catch {catch_id} not found.")
+
+    timestamp_changed = caught_at != existing["caught_at"]
+    if timestamp_changed:
+        moon_info = calculate_moon_details(datetime.fromisoformat(caught_at))
+        moon_illum = float(moon_info["illumination_pct"])
+        moon_phase = str(moon_info["phase_name"])
+    else:
+        moon_illum = float(existing["moon_illumination_pct"])
+        moon_phase = str(existing["moon_phase"])
+
+    target_stint_id = existing["swim_stint_id"] if swim_stint_id is ... else swim_stint_id
+
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                UPDATE catches
+                SET swim_stint_id = ?,
+                    swim_name = ?,
+                    carp_type = ?,
+                    rod = ?,
+                    weight_grams = ?,
+                    caught_at = ?,
+                    moon_illumination_pct = ?,
+                    moon_phase = ?,
+                    description = ?,
+                    notes = ?
+                WHERE id = ?
+                """,
+                (
+                    target_stint_id,
+                    clean_swim,
+                    carp_type,
+                    rod,
+                    int(weight_grams),
+                    caught_at,
+                    moon_illum,
+                    moon_phase,
+                    description.strip(),
+                    notes.strip(),
+                    catch_id,
+                ),
+            )
+
+    updated = get_catch_by_id(catch_id, db_path=db_path)
+    assert updated is not None
+
+    matched_stint = find_stint_for_timestamp(
+        int(existing["session_id"]),
+        caught_at,
+        db_path=db_path,
+    )
+    stint_mismatch: dict[str, Any] | None = None
+    if matched_stint and (
+        matched_stint["id"] != updated["swim_stint_id"]
+        or matched_stint["swim_name"] != updated["swim_name"]
+    ):
+        stint_mismatch = matched_stint
+
+    return {
+        "catch": updated,
+        "stint_mismatch": stint_mismatch,
+    }
+
+
+def delete_catch(
+    catch_id: int,
+    db_path: Path | str | None = None,
+) -> int:
+    """Delete a single catch record by ID."""
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute("DELETE FROM catches WHERE id = ?", (catch_id,))
+            if cur.rowcount == 0:
+                raise LookupError(f"Catch {catch_id} not found.")
+            return int(cur.rowcount)
 
 
 def get_all_sessions(db_path: Path | str | None = None) -> list[dict[str, Any]]:
