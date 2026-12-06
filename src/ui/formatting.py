@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import math
 from collections.abc import MutableMapping
 from datetime import datetime
-import math
 from typing import Any
 
 GRAMS_PER_OZ = 28.349523125

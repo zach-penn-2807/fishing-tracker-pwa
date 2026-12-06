@@ -9,6 +9,10 @@ wheels/
 # Virtual environments
 .venv
 
+# Test & linter caches
+.pytest_cache/
+.ruff_cache/
+
 # Local SQLite database & secrets
 data/*.db
 .env

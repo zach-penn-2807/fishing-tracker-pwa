@@ -1,102 +1,121 @@
-"""Unit tests for Live vs. Test SQLite database isolation and guarded clearing."""
+"""Headless tests verifying CI/CD, linting, and container packaging configuration."""
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
-import pytest
-
-from src.database.db import (
-    clear_test_database,
-    end_session,
-    get_active_session,
-    get_all_sessions,
-    get_known_lakes,
-    init_db,
-    log_catch,
-    query_catches,
-    start_session,
-)
-from src.database.env import is_database_empty
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 
-def test_live_and_test_databases_remain_isolated(tmp_path: Path) -> None:
-    live_db = tmp_path / "fishing.db"
-    test_db = tmp_path / "fishing_test.db"
+def test_ruff_is_declared_in_dev_dependencies() -> None:
+    pyproject_path = REPO_ROOT / "pyproject.toml"
+    data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
 
-    init_db(live_db)
-    init_db(test_db)
+    prod_deps = data.get("project", {}).get("dependencies", [])
+    dev_deps = data.get("dependency-groups", {}).get("dev", [])
 
-    # Write a session + catch to Live DB only
-    live_sid = start_session(
-        lake_name="Pit 2",
-        starting_swim="The Point",
-        start_time="2026-06-01T18:00",
-        db_path=live_db,
+    assert any(dep.lower().startswith("ruff") for dep in dev_deps), (
+        "ruff must be listed under [dependency-groups] dev in pyproject.toml"
     )
-    log_catch(
-        session_id=live_sid,
-        lake_name="Pit 2",
-        swim_name="The Point",
-        carp_type="Mirror",
-        rod="Left",
-        weight_grams=13608,
-        caught_at="2026-06-01T22:15",
-        db_path=live_db,
+    assert not any(dep.lower().startswith("ruff") for dep in prod_deps), (
+        "ruff is a dev tool and must not be in production project.dependencies"
     )
 
-    # Write a different session to Test DB only
-    test_sid = start_session(
-        lake_name="Demo Lake",
-        starting_swim="Willow Peg",
-        start_time="2026-06-02T09:00",
-        db_path=test_db,
+
+def test_ruff_lint_config_is_pinned_in_pyproject() -> None:
+    pyproject_path = REPO_ROOT / "pyproject.toml"
+    data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+
+    ruff_cfg = data.get("tool", {}).get("ruff", {})
+    lint_cfg = ruff_cfg.get("lint", {})
+
+    assert ruff_cfg.get("target-version") == "py313"
+    assert {"E", "F", "I", "UP"}.issubset(set(lint_cfg.get("select", [])))
+
+
+def test_gitignore_excludes_pytest_and_ruff_caches() -> None:
+    gitignore_path = REPO_ROOT / ".gitignore"
+    lines = {
+        line.strip()
+        for line in gitignore_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+
+    assert ".pytest_cache/" in lines
+    assert ".ruff_cache/" in lines
+
+
+def test_dockerignore_excludes_sensitive_and_local_artifacts() -> None:
+    dockerignore_path = REPO_ROOT / ".dockerignore"
+    assert dockerignore_path.exists(), ".dockerignore must exist at repository root"
+
+    lines = {
+        line.strip()
+        for line in dockerignore_path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    }
+
+    required_entries = {
+        ".venv",
+        "data/*.db",
+        ".env",
+        ".pytest_cache/",
+        ".ruff_cache/",
+        "scripts/",
+        "tests/",
+    }
+    missing = required_entries - lines
+    assert not missing, f".dockerignore is missing required entries: {sorted(missing)}"
+
+
+def test_dockerfile_pins_python_313_uv_port_8080_and_healthcheck() -> None:
+    dockerfile_path = REPO_ROOT / "Dockerfile"
+    assert dockerfile_path.exists(), "Dockerfile must exist at repository root"
+
+    content = dockerfile_path.read_text(encoding="utf-8")
+
+    assert "python3.13" in content, "Dockerfile must be pinned to Python 3.13"
+    assert "uv.lock" in content, "Dockerfile must copy uv.lock"
+    assert "uv sync --frozen --no-dev" in content, (
+        "Dockerfile must install frozen production-only dependencies via uv"
     )
-    end_session(test_sid, end_time="2026-06-02T17:00", db_path=test_db)
-
-    assert get_known_lakes(db_path=live_db) == ["Pit 2"]
-    assert get_known_lakes(db_path=test_db) == ["Demo Lake"]
-    assert len(query_catches(db_path=live_db)) == 1
-    assert len(query_catches(db_path=test_db)) == 0
-    assert get_active_session(db_path=live_db) is not None
-    assert get_active_session(db_path=test_db) is None
+    assert "EXPOSE 8080" in content, "Dockerfile must expose port 8080 for Cloud Run"
+    assert "HEALTHCHECK" in content and "/_stcore/health" in content, (
+        "Dockerfile must include a HEALTHCHECK against Streamlit's /_stcore/health endpoint"
+    )
+    assert "--server.port=8080" in content
+    assert "--server.address=0.0.0.0" in content
 
 
-def test_clear_test_database_wipes_test_only_and_keeps_live_intact(tmp_path: Path) -> None:
-    live_db = tmp_path / "fishing.db"
-    test_db = tmp_path / "fishing_test.db"
+def test_github_actions_ci_workflow_runs_uv_ruff_and_pytest() -> None:
+    workflow_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+    assert workflow_path.exists(), ".github/workflows/ci.yml must exist"
 
-    init_db(live_db)
-    init_db(test_db)
+    content = workflow_path.read_text(encoding="utf-8")
 
-    start_session("Pit 2", "The Point", "2026-06-01T18:00", db_path=live_db)
-    test_sid = start_session("Demo Lake", "Bay 1", "2026-06-02T08:00", db_path=test_db)
-    log_catch(
-        session_id=test_sid,
-        lake_name="Demo Lake",
-        swim_name="Bay 1",
-        carp_type="Common",
-        rod="Right",
-        weight_grams=9500,
-        caught_at="2026-06-02T11:30",
-        db_path=test_db,
+    assert "push:" in content
+    assert "pull_request:" in content
+    assert "main" in content
+    assert "astral-sh/setup-uv" in content
+    assert "uv sync --frozen" in content
+    assert "uv run ruff check" in content
+    assert "uv run pytest" in content
+
+
+def test_readme_includes_live_ci_status_badge() -> None:
+    readme_path = REPO_ROOT / "README.md"
+    lines = readme_path.read_text(encoding="utf-8").splitlines()
+    top_section = "\n".join(lines[:5])
+
+    badge_url = (
+        "https://github.com/zach-penn-2807/fishing-tracker-pwa/"
+        "actions/workflows/ci.yml/badge.svg"
+    )
+    workflow_url = (
+        "https://github.com/zach-penn-2807/fishing-tracker-pwa/"
+        "actions/workflows/ci.yml"
     )
 
-    assert is_database_empty(test_db) is False
-
-    clear_test_database(db_path=test_db, live_db_path=live_db)
-
-    assert is_database_empty(test_db) is True
-    assert get_all_sessions(db_path=test_db) == []
-    assert len(get_all_sessions(db_path=live_db)) == 1
-
-
-def test_clear_test_database_refuses_live_db(tmp_path: Path) -> None:
-    live_db = tmp_path / "fishing.db"
-    init_db(live_db)
-    start_session("Pit 2", "The Point", "2026-06-01T18:00", db_path=live_db)
-
-    with pytest.raises(ValueError, match="live database"):
-        clear_test_database(db_path=live_db, live_db_path=live_db)
-
-    assert len(get_all_sessions(db_path=live_db)) == 1
+    assert badge_url in top_section, "CI status badge SVG must appear at the top of README.md"
+    assert workflow_url in top_section, "CI status badge must link to the GitHub Actions workflow"

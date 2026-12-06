@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
 import random
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, assert_not_live_db
@@ -47,7 +47,7 @@ def generate_demo_bundle(
     interactively. All weights are stored in canonical integer ``weight_grams``.
     """
     rng = random.Random(rng_seed)
-    reference_now = (now or datetime.now(timezone.utc)).replace(
+    reference_now = (now or datetime.now(UTC)).replace(
         second=0, microsecond=0, tzinfo=None
     )
     total_sessions = session_count if session_count is not None else rng.randint(8, 12)
@@ -145,7 +145,7 @@ def generate_demo_bundle(
 
     return {
         "format_version": "2.0",
-        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(UTC).isoformat(),
         "source": "fishing_tracker_pwa_demo_seeder",
         "sessions": sessions_payload,
     }

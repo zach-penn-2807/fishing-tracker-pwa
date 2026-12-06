@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import closing
-from datetime import datetime, timezone
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -120,7 +120,7 @@ def test_is_database_empty_detects_orphaned_catch_row(tmp_path: Path) -> None:
 
 
 def test_build_backup_filename_distinguishes_live_and_test() -> None:
-    fixed_time = datetime(2026, 12, 4, 19, 30, 5, tzinfo=timezone.utc)
+    fixed_time = datetime(2026, 12, 4, 19, 30, 5, tzinfo=UTC)
 
     assert (
         build_backup_filename(is_test_mode=False, now=fixed_time)

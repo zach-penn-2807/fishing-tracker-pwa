@@ -11,9 +11,9 @@ To replace with final artwork later, simply overwrite:
 
 from __future__ import annotations
 
-from pathlib import Path
 import struct
 import zlib
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 STATIC_DIR = REPO_ROOT / "static"

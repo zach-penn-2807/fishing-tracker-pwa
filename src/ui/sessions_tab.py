@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+
 import streamlit as st
 
 from src.database.db import (
@@ -51,7 +52,7 @@ def _render_session_editor(
     start_dt = _parse_iso_dt(session["start_time"]) or datetime.now()
     end_dt = _parse_iso_dt(session.get("end_time"))
     known_lakes = get_known_lakes(db_path=db_path)
-    lake_options = list(dict.fromkeys(([session["lake_name"]] + known_lakes)))
+    lake_options = list(dict.fromkeys([session["lake_name"]] + known_lakes))
 
     with st.container(border=True):
         st.caption(f"Editing Session #{session_id}")
@@ -148,7 +149,7 @@ def _render_stint_editor(
     prev_stint = get_previous_stint(session_id, excluding_stint_id=stint_id, db_path=db_path)
 
     known_swims = get_swims_for_lake(lake_name, db_path=db_path)
-    swim_options = list(dict.fromkeys(([stint["swim_name"]] + known_swims)))
+    swim_options = list(dict.fromkeys([stint["swim_name"]] + known_swims))
 
     with st.container(border=True):
         st.caption(f"Editing Swim Stint: {stint['swim_name']}")
@@ -321,7 +322,7 @@ def _render_catch_editor(
             kg_val = st.number_input("Weight (kg)", min_value=0.05, max_value=50.0, value=init_kg, step=0.05, key=f"catch_edit_kg_{catch_id}")
             new_grams = kg_to_grams(float(kg_val))
 
-        swims_list = list(dict.fromkeys(([catch["swim_name"]] + swim_options)))
+        swims_list = list(dict.fromkeys([catch["swim_name"]] + swim_options))
         swim_idx = swims_list.index(catch["swim_name"]) if catch["swim_name"] in swims_list else 0
         new_swim = st.selectbox("Swim", options=swims_list, index=swim_idx, key=f"catch_edit_swim_{catch_id}")
 

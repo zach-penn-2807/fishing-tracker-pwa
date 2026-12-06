@@ -1,8 +1,8 @@
-from datetime import datetime, timezone
 import math
+from datetime import UTC, datetime
 
 SYNODIC_MONTH_DAYS = 29.53058867
-NEW_MOON_EPOCH_UTC = datetime(2000, 1, 6, 18, 14, 0, tzinfo=timezone.utc)
+NEW_MOON_EPOCH_UTC = datetime(2000, 1, 6, 18, 14, 0, tzinfo=UTC)
 
 MOON_PHASES = [
     "New Moon",
@@ -19,9 +19,9 @@ MOON_PHASES = [
 def calculate_moon_details(caught_at: datetime) -> dict:
     """Return moon illumination percentage, phase name, and cycle age for a timestamp."""
     dt_utc = (
-        caught_at.replace(tzinfo=timezone.utc)
+        caught_at.replace(tzinfo=UTC)
         if caught_at.tzinfo is None
-        else caught_at.astimezone(timezone.utc)
+        else caught_at.astimezone(UTC)
     )
     elapsed_days = (dt_utc - NEW_MOON_EPOCH_UTC).total_seconds() / 86400.0
     age_days = elapsed_days % SYNODIC_MONTH_DAYS

@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 from src.database.db import init_db, start_session
@@ -34,7 +34,7 @@ def test_build_pre_import_backup_payload_labels_live_and_test(tmp_path: Path) ->
     init_db(db_path)
     start_session("Demo Lake", "Willow Peg", "2026-06-01T18:00", db_path=db_path)
 
-    fixed_now = datetime(2026, 12, 4, 20, 15, 0, tzinfo=timezone.utc)
+    fixed_now = datetime(2026, 12, 4, 20, 15, 0, tzinfo=UTC)
 
     live_json, live_file, live_label = build_pre_import_backup_payload(
         db_path=db_path, is_test_mode=False, now=fixed_now

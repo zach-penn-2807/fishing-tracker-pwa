@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from contextlib import closing
-from datetime import datetime, timezone
-from pathlib import Path
 import sqlite3
+from contextlib import closing
+from datetime import UTC, datetime
+from pathlib import Path
 
 LIVE_DB_PATH = Path("data/fishing.db")
 TEST_DB_PATH = Path("data/fishing_test.db")
@@ -74,7 +74,7 @@ def build_backup_filename(
     now: datetime | None = None,
 ) -> str:
     """Build a clearly labelled JSON backup filename for browser downloads."""
-    timestamp_dt = now if now is not None else datetime.now(timezone.utc)
+    timestamp_dt = now if now is not None else datetime.now(UTC)
     stamp = timestamp_dt.strftime("%Y%m%d_%H%M%S")
     prefix = "fishing_test_backup" if is_test_mode else "fishing_live_backup"
     return f"{prefix}_{stamp}.json"

@@ -1,16 +1,16 @@
 from __future__ import annotations
+
+import json
+import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
-import json
+from datetime import UTC, datetime
 from pathlib import Path
-import sqlite3
 from typing import Any
 
 from src.utils.transfer import (
     PreparedBundle,
     make_catch_match_key,
-    parse_iso_timestamp,
     prepare_import_bundle,
 )
 
@@ -479,7 +479,7 @@ def export_v2_bundle(
 
         return {
             "format_version": "2.0",
-            "exported_at": datetime.now(timezone.utc).isoformat(),
+            "exported_at": datetime.now(UTC).isoformat(),
             "source": source,
             "sessions": exported_sessions,
         }

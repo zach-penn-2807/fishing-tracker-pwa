@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 from src.utils.transfer import make_catch_match_key, prepare_import_bundle
 

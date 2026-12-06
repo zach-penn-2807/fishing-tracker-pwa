@@ -1,0 +1,29 @@
+# Version control & CI
+.git
+.gitignore
+.github
+
+# Python & virtual environments
+.venv
+__pycache__/
+*.py[oc]
+*.egg-info
+build/
+dist/
+wheels/
+
+# Test & linter caches and test suite
+.pytest_cache/
+.ruff_cache/
+tests/
+
+# Local SQLite databases & secrets
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+.env
+.env.*
+
+# Legacy ETL raw input, scripts, and outputs
+scripts/

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 VALID_CARP_TYPES = {"Mirror", "Common"}
@@ -167,14 +167,14 @@ def validate_and_build_bundle(step3_data: dict) -> tuple[dict, dict, dict[str, i
 
     import_bundle = {
         "format_version": "2.0",
-        "exported_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "exported_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "source": "legacy_notes_pit_2",
         "sessions": clean_sessions,
     }
 
     quarantine_report = {
         "step": 4,
-        "generated_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "generated_at": datetime.now(UTC).replace(microsecond=0).isoformat(),
         "summary": stats,
         "quarantined_sessions": quarantined_sessions,
         "quarantined_catches": quarantined_catches,
