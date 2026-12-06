@@ -16,6 +16,8 @@ from src.ui.log_tab import render_log_tab
 from src.ui.pwa_helper import inject_pwa_head, render_connection_banner
 from src.ui.sessions_tab import render_sessions_tab
 
+_DISPLAY_UNIT_WIDGET_KEY = "display_unit_selector_widget"
+
 
 def _apply_outdoor_mobile_styles() -> None:
     st.markdown(
@@ -57,9 +59,9 @@ def _render_display_unit_selector() -> str:
         options=list(VALID_WEIGHT_UNITS),
         default=current_unit,
         format_func=lambda u: "UK lb / oz" if u == "lb" else "Kilograms (kg)",
-        key=PRIMARY_UNIT_STATE_KEY,
+        key=_DISPLAY_UNIT_WIDGET_KEY,
     )
-    resolved = normalize_weight_unit(selected)
+    resolved = normalize_weight_unit(selected or current_unit)
     st.session_state[PRIMARY_UNIT_STATE_KEY] = resolved
     return resolved
 
