@@ -97,7 +97,28 @@ def test_github_actions_ci_workflow_runs_uv_ruff_and_pytest() -> None:
     assert "push:" in content
     assert "pull_request:" in content
     assert "main" in content
-    assert "astral-sh/setup-uv" in content
+    assert "actions/checkout@v7" in content
+    assert "astral-sh/setup-uv@v7" in content
+    assert "python-version-file" not in content
+    assert "uv python install" in content and ".python-version" in content
     assert "uv sync --frozen" in content
     assert "uv run ruff check" in content
     assert "uv run pytest" in content
+
+
+def test_readme_includes_live_ci_status_badge() -> None:
+    readme_path = REPO_ROOT / "README.md"
+    lines = readme_path.read_text(encoding="utf-8").splitlines()
+    top_section = "\n".join(lines[:5])
+
+    badge_url = (
+        "https://github.com/zach-penn-2807/fishing-tracker-pwa/"
+        "actions/workflows/ci.yml/badge.svg"
+    )
+    workflow_url = (
+        "https://github.com/zach-penn-2807/fishing-tracker-pwa/"
+        "actions/workflows/ci.yml"
+    )
+
+    assert badge_url in top_section, "CI status badge SVG must appear at the top of README.md"
+    assert workflow_url in top_section, "CI status badge must link to the GitHub Actions workflow"
