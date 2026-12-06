@@ -1,8 +1,30 @@
+from __future__ import annotations
+
+from collections.abc import MutableMapping
 from datetime import datetime
 import math
+from typing import Any
 
 GRAMS_PER_OZ = 28.349523125
 OZ_PER_LB = 16
+
+PRIMARY_UNIT_STATE_KEY = "primary_weight_unit"
+DEFAULT_WEIGHT_UNIT = "lb"
+VALID_WEIGHT_UNITS = ("lb", "kg")
+
+
+def normalize_weight_unit(unit: str | None) -> str:
+    """Return a valid weight unit ('lb' or 'kg'), defaulting safely to 'lb'."""
+    if isinstance(unit, str) and unit.strip().lower() == "kg":
+        return "kg"
+    return DEFAULT_WEIGHT_UNIT
+
+
+def get_primary_weight_unit(session_state: MutableMapping[str, Any]) -> str:
+    """Read and persist the normalized primary display unit in session state."""
+    current = normalize_weight_unit(session_state.get(PRIMARY_UNIT_STATE_KEY))
+    session_state[PRIMARY_UNIT_STATE_KEY] = current
+    return current
 
 
 def lb_oz_to_grams(pounds: int, ounces: float = 0.0) -> int:
@@ -31,12 +53,13 @@ def grams_to_kg(grams: int) -> float:
 
 def format_weight(grams: int, primary_unit: str = "lb", show_secondary: bool = True) -> str:
     """Format integer grams with either UK lb/oz or kg first."""
+    unit = normalize_weight_unit(primary_unit)
     lbs, oz = grams_to_lb_oz(grams)
     kg = grams_to_kg(grams)
     lb_str = f"{lbs} lb {oz} oz"
     kg_str = f"{kg:.2f} kg"
 
-    if primary_unit == "kg":
+    if unit == "kg":
         return f"{kg_str} ({lb_str})" if show_secondary else kg_str
     return f"{lb_str} ({kg_str})" if show_secondary else lb_str
 

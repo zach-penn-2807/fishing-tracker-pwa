@@ -222,6 +222,7 @@ def _render_log_catch_editor(
     catch: dict,
     session_id: int,
     swim_options: list[str],
+    primary_unit: str = "lb",
     db_path: Path | str | None = None,
 ) -> None:
     catch_id = int(catch["id"])
@@ -281,6 +282,7 @@ def _render_log_catch_editor(
         unit_mode = st.radio(
             "Weight Input Unit",
             options=["lb", "kg"],
+            index=0 if primary_unit != "kg" else 1,
             format_func=lambda u: "UK lb / oz" if u == "lb" else "Kilograms (kg)",
             horizontal=True,
             key=f"log_ce_unit_{catch_id}",
@@ -365,8 +367,10 @@ def _render_log_catch_editor(
                 st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
                 st.rerun()
 
-
-def render_log_tab(db_path: Path | str | None = None) -> None:
+def render_log_tab(
+    primary_unit: str = "lb",
+    db_path: Path | str | None = None,
+) -> None:
     """Render Tab 1: Active session controls, swim switcher, and carp catch logger."""
     active_session = get_active_session(db_path=db_path)
 
@@ -564,6 +568,7 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
     unit_toggle = st.radio(
         "Weight Unit",
         options=["lb", "kg"],
+        index=0 if primary_unit != "kg" else 1,
         format_func=lambda u: "UK lb / oz" if u == "lb" else "Kilograms (kg)",
         horizontal=True,
     )
@@ -660,7 +665,7 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
                 c_left, c_right = st.columns([5, 1])
                 with c_left:
                     st.markdown(
-                        f"**{c['carp_type']} Carp** • **{format_weight(c['weight_grams'], 'lb')}** "
+                        f"**{c['carp_type']} Carp** • **{format_weight(c['weight_grams'], primary_unit)}** "
                         f"— **{c['rod']} Rod** (`{c['swim_name']}` @ `{catch_time}`)"
                     )
                 with c_right:
@@ -680,5 +685,6 @@ def render_log_tab(db_path: Path | str | None = None) -> None:
                         catch=c,
                         session_id=session_id,
                         swim_options=session_swim_names,
+                        primary_unit=primary_unit,
                         db_path=db_path,
                     )

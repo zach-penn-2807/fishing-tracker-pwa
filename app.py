@@ -6,8 +6,14 @@ from src.database.db import init_db
 from src.database.env import resolve_db_path
 from src.ui.analytics_tab import render_analytics_tab
 from src.ui.dev_tools_page import TEST_MODE_STATE_KEY, render_dev_tools_page
+from src.ui.formatting import (
+    PRIMARY_UNIT_STATE_KEY,
+    VALID_WEIGHT_UNITS,
+    get_primary_weight_unit,
+    normalize_weight_unit,
+)
 from src.ui.log_tab import render_log_tab
-import src.ui.pwa_helper as pwa_helper
+from src.ui.pwa_helper import inject_pwa_head, render_connection_banner
 from src.ui.sessions_tab import render_sessions_tab
 
 
@@ -24,21 +30,6 @@ def _apply_outdoor_mobile_styles() -> None:
         """,
         unsafe_allow_html=True,
     )
-
-
-def _render_pwa_banner() -> None:
-    """Call the online/offline banner helper in src.ui.pwa_helper regardless of exact name."""
-    for fn_name in (
-        "render_connection_banner",
-        "render_offline_banner",
-        "render_status_banner",
-        "render_network_banner",
-        "show_connection_status",
-    ):
-        fn = getattr(pwa_helper, fn_name, None)
-        if callable(fn):
-            fn()
-            return
 
 
 def _get_active_environment() -> tuple[bool, object]:
@@ -58,23 +49,39 @@ def _render_test_mode_banner(is_test_mode: bool) -> None:
         )
 
 
+def _render_display_unit_selector() -> str:
+    """Render a compact session-persisted lb/oz vs. kg display unit selector."""
+    current_unit = get_primary_weight_unit(st.session_state)
+    selected = st.segmented_control(
+        "Display Units",
+        options=list(VALID_WEIGHT_UNITS),
+        default=current_unit,
+        format_func=lambda u: "UK lb / oz" if u == "lb" else "Kilograms (kg)",
+        key=PRIMARY_UNIT_STATE_KEY,
+    )
+    resolved = normalize_weight_unit(selected)
+    st.session_state[PRIMARY_UNIT_STATE_KEY] = resolved
+    return resolved
+
+
 def render_tracker_home() -> None:
     is_test_mode, active_db_path = _get_active_environment()
-    _render_pwa_banner()
+    render_connection_banner()
     _render_test_mode_banner(is_test_mode)
+    primary_unit = _render_display_unit_selector()
 
     tab_log, tab_sessions, tab_explore = st.tabs(["Log", "Sessions", "Explore"])
     with tab_log:
-        render_log_tab(db_path=active_db_path)
+        render_log_tab(primary_unit=primary_unit, db_path=active_db_path)
     with tab_sessions:
-        render_sessions_tab(db_path=active_db_path)
+        render_sessions_tab(primary_unit=primary_unit, db_path=active_db_path)
     with tab_explore:
-        render_analytics_tab(db_path=active_db_path)
+        render_analytics_tab(primary_unit=primary_unit, db_path=active_db_path)
 
 
 def render_dev_tools() -> None:
     is_test_mode, active_db_path = _get_active_environment()
-    _render_pwa_banner()
+    render_connection_banner()
     _render_test_mode_banner(is_test_mode)
     render_dev_tools_page(db_path=active_db_path, is_test_mode=is_test_mode)
 
@@ -88,8 +95,7 @@ def main() -> None:
     )
     _, active_db_path = _get_active_environment()
     init_db(active_db_path)
-    if hasattr(pwa_helper, "inject_pwa_head"):
-        pwa_helper.inject_pwa_head()
+    inject_pwa_head()
     _apply_outdoor_mobile_styles()
 
     pages = [

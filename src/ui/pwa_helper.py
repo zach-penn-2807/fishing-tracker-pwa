@@ -1,35 +1,39 @@
-import streamlit as st
+"""PWA head-tag injection and live online/offline connection banner helpers."""
+
+from __future__ import annotations
+
 import streamlit.components.v1 as components
 
+MANIFEST_PATH = "/app/static/manifest.json"
+APPLE_TOUCH_ICON_PATH = "/app/static/icon-180.png"
 
-def inject_pwa_head() -> None:
-    """Inject PWA manifest, Apple Home Screen tags, and a live online/offline banner."""
-    components.html(
-        """
+
+def build_pwa_head_html() -> str:
+    """Return the script snippet that injects PWA manifest and Apple Home Screen tags."""
+    return f"""
         <script>
         const parentDoc = window.parent.document;
-        if (!parentDoc.querySelector('link[rel="manifest"]')) {
+        if (!parentDoc.querySelector('link[rel="manifest"]')) {{
             const tags = [
-                { tag: 'link', rel: 'manifest', href: '/app/static/manifest.json' },
-                { tag: 'link', rel: 'apple-touch-icon', href: '/app/static/icon.svg' },
-                { tag: 'meta', name: 'apple-mobile-web-app-capable', content: 'yes' },
-                { tag: 'meta', name: 'apple-mobile-web-app-status-bar-style', content: 'default' },
-                { tag: 'meta', name: 'apple-mobile-web-app-title', content: 'Catch Log' }
+                {{ tag: 'link', rel: 'manifest', href: '{MANIFEST_PATH}' }},
+                {{ tag: 'link', rel: 'apple-touch-icon', sizes: '180x180', href: '{APPLE_TOUCH_ICON_PATH}' }},
+                {{ tag: 'meta', name: 'apple-mobile-web-app-capable', content: 'yes' }},
+                {{ tag: 'meta', name: 'apple-mobile-web-app-status-bar-style', content: 'default' }},
+                {{ tag: 'meta', name: 'apple-mobile-web-app-title', content: 'Catch Log' }}
             ];
-            tags.forEach(t => {
+            tags.forEach(t => {{
                 const el = parentDoc.createElement(t.tag);
-                Object.entries(t).forEach(([k, v]) => { if (k !== 'tag') el.setAttribute(k, v); });
+                Object.entries(t).forEach(([k, v]) => {{ if (k !== 'tag') el.setAttribute(k, v); }});
                 parentDoc.head.appendChild(el);
-            });
-        }
+            }});
+        }}
         </script>
-        """,
-        height=0,
-    )
-
-    # Live connection banner so Dad knows if signal drops before tapping Log Catch
-    components.html(
         """
+
+
+def build_connection_banner_html() -> str:
+    """Return the HTML/JS snippet for the live online/offline status banner."""
+    return """
         <div id="net-status" style="font-family:sans-serif;font-size:13px;font-weight:600;
              padding:6px 10px;border-radius:8px;text-align:center;"></div>
         <script>
@@ -49,6 +53,14 @@ def inject_pwa_head() -> None:
         window.addEventListener('offline', updateStatus);
         updateStatus();
         </script>
-        """,
-        height=38,
-    )
+        """
+
+
+def inject_pwa_head() -> None:
+    """Inject PWA manifest and Apple Home Screen metadata into the parent document head."""
+    components.html(build_pwa_head_html(), height=0)
+
+
+def render_connection_banner() -> None:
+    """Render a live online/offline status banner so Dad knows if signal drops."""
+    components.html(build_connection_banner_html(), height=38)
