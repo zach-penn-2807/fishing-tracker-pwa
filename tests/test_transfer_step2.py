@@ -163,7 +163,7 @@ class TestTransferStep2(unittest.TestCase):
         import_v2_bundle(dovecote_bundle, mode="append", db_path=self.db_path)
 
         filtered = export_v2_bundle(lake_name="Dovecote", db_path=self.db_path)
-        self.assertEqual(filtered["format_version"], "2.0")
+        self.assertEqual(filtered["format_version"], "2.1")
         self.assertEqual(len(filtered["sessions"]), 1)
         self.assertEqual(filtered["sessions"][0]["lake_name"], "Dovecote")
         self.assertEqual(filtered["sessions"][0]["catches"][0]["weight_grams"], 18144)

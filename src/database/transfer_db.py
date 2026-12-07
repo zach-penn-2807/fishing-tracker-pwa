@@ -9,12 +9,26 @@ from pathlib import Path
 from typing import Any
 
 from src.utils.transfer import (
+    CURRENT_FORMAT_VERSION,
     PreparedBundle,
     make_catch_match_key,
     prepare_import_bundle,
 )
 
 DEFAULT_DB_PATH = Path("data/fishing.db")
+
+_CATCHES_V21_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("bait", "TEXT"),
+    ("rig", "TEXT"),
+    ("air_pressure_hpa", "REAL"),
+    ("pressure_trend", "TEXT"),
+    ("wind_direction", "TEXT"),
+    ("wind_speed_mph", "REAL"),
+    ("temperature_c", "REAL"),
+    ("photo_key", "TEXT"),
+    ("moonrise_at", "TEXT"),
+    ("moonset_at", "TEXT"),
+)
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -49,7 +63,23 @@ CREATE TABLE IF NOT EXISTS catches (
     moon_phase TEXT NOT NULL,
     description TEXT DEFAULT '',
     notes TEXT DEFAULT '',
-    synced INTEGER DEFAULT 1
+    synced INTEGER DEFAULT 1,
+    bait TEXT,
+    rig TEXT,
+    air_pressure_hpa REAL,
+    pressure_trend TEXT,
+    wind_direction TEXT,
+    wind_speed_mph REAL,
+    temperature_c REAL,
+    photo_key TEXT,
+    moonrise_at TEXT,
+    moonset_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS lake_locations (
+    lake TEXT PRIMARY KEY,
+    latitude REAL NOT NULL,
+    longitude REAL NOT NULL
 );
 """
 
@@ -81,6 +111,20 @@ class ImportReport:
     catches_skipped: int = 0
     deflagged_imported: int = 0
     moon_backfilled_count: int = 0
+    lake_locations_upserted: int = 0
+
+
+def _ensure_v21_columns(conn: sqlite3.Connection) -> None:
+    """Idempotently append any missing v2.1 columns when opening a legacy v2.0 DB."""
+    existing_columns = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(catches);").fetchall()
+    }
+    for column_name, column_type in _CATCHES_V21_COLUMNS:
+        if column_name not in existing_columns:
+            conn.execute(
+                f"ALTER TABLE catches ADD COLUMN {column_name} {column_type};"
+            )
 
 
 def connect_db(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -91,6 +135,7 @@ def connect_db(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.executescript(SCHEMA_SQL)
+    _ensure_v21_columns(conn)
     return conn
 
 
@@ -217,7 +262,7 @@ def import_v2_bundle(
     deflagged_catch_refs: set[str] | None = None,
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> ImportReport:
-    """Import a v2.0 JSON bundle into SQLite in 'replace' or 'append' mode.
+    """Import a v2.0 or v2.1 JSON bundle into SQLite in 'replace' or 'append' mode.
 
     In 'append' mode, catches matching (caught_at, weight_grams, carp_type, rod)
     are skipped unless their `catch_ref` is included in `deflagged_catch_refs`.
@@ -240,6 +285,24 @@ def import_v2_bundle(
             conn.execute("DELETE FROM catches;")
             conn.execute("DELETE FROM swim_stints;")
             conn.execute("DELETE FROM sessions;")
+            conn.execute("DELETE FROM lake_locations;")
+
+        for loc in prepared.lake_locations:
+            conn.execute(
+                """
+                INSERT INTO lake_locations (lake, latitude, longitude)
+                VALUES (?, ?, ?)
+                ON CONFLICT(lake) DO UPDATE SET
+                    latitude = excluded.latitude,
+                    longitude = excluded.longitude
+                """,
+                (
+                    str(loc["lake"]).strip(),
+                    float(loc["latitude"]),
+                    float(loc["longitude"]),
+                ),
+            )
+            report.lake_locations_upserted += 1
 
         existing_keys = _fetch_existing_catch_keys(conn) if mode == "append" else set()
         seen_keys: set[tuple[str, int, str, str]] = set(existing_keys)
@@ -317,9 +380,12 @@ def import_v2_bundle(
                     INSERT INTO catches (
                         session_id, swim_stint_id, lake_name, swim_name,
                         carp_type, rod, weight_grams, caught_at,
-                        moon_illumination_pct, moon_phase, description, notes, synced
+                        moon_illumination_pct, moon_phase, description, notes, synced,
+                        bait, rig, air_pressure_hpa, pressure_trend,
+                        wind_direction, wind_speed_mph, temperature_c,
+                        photo_key, moonrise_at, moonset_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session_id,
@@ -334,6 +400,16 @@ def import_v2_bundle(
                         str(catch["moon_phase"]).strip(),
                         str(catch.get("description") or ""),
                         str(catch.get("notes") or ""),
+                        catch.get("bait"),
+                        catch.get("rig"),
+                        catch.get("air_pressure_hpa"),
+                        catch.get("pressure_trend"),
+                        catch.get("wind_direction"),
+                        catch.get("wind_speed_mph"),
+                        catch.get("temperature_c"),
+                        catch.get("photo_key"),
+                        catch.get("moonrise_at"),
+                        catch.get("moonset_at"),
                     ),
                 )
                 report.catches_inserted += 1
@@ -349,7 +425,6 @@ def import_v2_bundle(
     finally:
         conn.close()
 
-
 def export_v2_bundle(
     lake_name: str | None = None,
     from_dt: str | datetime | None = None,
@@ -358,7 +433,7 @@ def export_v2_bundle(
     source: str = "fishing_tracker_pwa_v2",
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> dict[str, Any]:
-    """Export filtered sessions, swim_stints, and catches into a portable v2.0 JSON bundle."""
+    """Export filtered sessions, swim_stints, catches, and lake_locations into a v2.1 JSON bundle."""
     conn = connect_db(db_path)
     try:
         from_iso = (
@@ -374,10 +449,11 @@ def export_v2_bundle(
 
         clauses: list[str] = []
         params: list[Any] = []
+        clean_lake_filter = lake_name.strip() if lake_name and lake_name.strip() != "All" else None
 
-        if lake_name and lake_name.strip() and lake_name.strip() != "All":
+        if clean_lake_filter:
             clauses.append("lake_name = ?")
-            params.append(lake_name.strip())
+            params.append(clean_lake_filter)
 
         if from_iso:
             clauses.append("start_time >= ?")
@@ -399,9 +475,11 @@ def export_v2_bundle(
         ).fetchall()
 
         exported_sessions: list[dict[str, Any]] = []
+        exported_lakes: set[str] = set()
         for idx, s_row in enumerate(sess_rows, start=1):
             db_sid = int(s_row["id"])
             temp_sid = f"sess_{idx:03d}"
+            exported_lakes.add(str(s_row["lake_name"]))
 
             stint_rows = conn.execute(
                 """
@@ -433,7 +511,10 @@ def export_v2_bundle(
                 SELECT
                     id, session_id, swim_stint_id, lake_name, swim_name,
                     carp_type, rod, weight_grams, caught_at,
-                    moon_illumination_pct, moon_phase, description, notes
+                    moon_illumination_pct, moon_phase, description, notes,
+                    bait, rig, air_pressure_hpa, pressure_trend,
+                    wind_direction, wind_speed_mph, temperature_c,
+                    photo_key, moonrise_at, moonset_at
                 FROM catches
                 WHERE session_id = ?
                 ORDER BY caught_at ASC, id ASC
@@ -462,6 +543,16 @@ def export_v2_bundle(
                         "moon_phase": c_row["moon_phase"],
                         "description": c_row["description"] or "",
                         "notes": c_row["notes"] or "",
+                        "bait": c_row["bait"],
+                        "rig": c_row["rig"],
+                        "air_pressure_hpa": c_row["air_pressure_hpa"],
+                        "pressure_trend": c_row["pressure_trend"],
+                        "wind_direction": c_row["wind_direction"],
+                        "wind_speed_mph": c_row["wind_speed_mph"],
+                        "temperature_c": c_row["temperature_c"],
+                        "photo_key": c_row["photo_key"],
+                        "moonrise_at": c_row["moonrise_at"],
+                        "moonset_at": c_row["moonset_at"],
                     }
                 )
 
@@ -477,10 +568,36 @@ def export_v2_bundle(
                 }
             )
 
+        is_filtered = bool(clauses)
+        if not is_filtered:
+            loc_rows = conn.execute(
+                "SELECT lake, latitude, longitude FROM lake_locations ORDER BY lake ASC"
+            ).fetchall()
+        else:
+            target_lakes = sorted(exported_lakes | ({clean_lake_filter} if clean_lake_filter else set()))
+            if target_lakes:
+                placeholders = ",".join("?" for _ in target_lakes)
+                loc_rows = conn.execute(
+                    f"SELECT lake, latitude, longitude FROM lake_locations WHERE lake IN ({placeholders}) ORDER BY lake ASC",
+                    target_lakes,
+                ).fetchall()
+            else:
+                loc_rows = []
+
+        exported_lake_locations = [
+            {
+                "lake": r["lake"],
+                "latitude": float(r["latitude"]),
+                "longitude": float(r["longitude"]),
+            }
+            for r in loc_rows
+        ]
+
         return {
-            "format_version": "2.0",
+            "format_version": CURRENT_FORMAT_VERSION,
             "exported_at": datetime.now(UTC).isoformat(),
             "source": source,
+            "lake_locations": exported_lake_locations,
             "sessions": exported_sessions,
         }
     finally:
@@ -495,7 +612,7 @@ def export_v2_bundle_json(
     source: str = "fishing_tracker_pwa_v2",
     db_path: str | Path = DEFAULT_DB_PATH,
 ) -> str:
-    """Serialize a filtered v2.0 bundle to pretty-printed JSON text."""
+    """Serialize a filtered v2.1 bundle to pretty-printed JSON text."""
     bundle = export_v2_bundle(
         lake_name=lake_name,
         from_dt=from_dt,

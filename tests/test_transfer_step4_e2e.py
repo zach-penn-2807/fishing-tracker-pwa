@@ -142,7 +142,7 @@ class TestTransferStep4E2E(unittest.TestCase):
         # 3. Export filtered bundle for Pit 2 and re-import into a brand-new DB
         exported_json = export_v2_bundle_json(lake_name="Pit 2", db_path=self.db_path)
         exported_obj = json.loads(exported_json)
-        self.assertEqual(exported_obj["format_version"], "2.0")
+        self.assertEqual(exported_obj["format_version"], "2.1")
         self.assertEqual(len(exported_obj["sessions"]), 1)
         self.assertEqual(exported_obj["sessions"][0]["lake_name"], "Pit 2")
         self.assertEqual(len(exported_obj["sessions"][0]["catches"]), 2)

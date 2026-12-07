@@ -117,7 +117,7 @@ class TestTransferStep3(unittest.TestCase):
             db_path=self.db_path,
         )
         parsed = json.loads(json_payload)
-        self.assertEqual(parsed["format_version"], "2.0")
+        self.assertEqual(parsed["format_version"], "2.1")
         self.assertEqual(len(parsed["sessions"]), 1)
         self.assertEqual(parsed["sessions"][0]["catches"][0]["notes"], "Krill wafter")
 
