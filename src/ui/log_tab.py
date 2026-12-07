@@ -12,7 +12,9 @@ from src.database.db import (
     end_session,
     find_stint_for_timestamp,
     get_active_session,
+    get_known_baits,
     get_known_lakes,
+    get_known_rigs,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
@@ -35,6 +37,9 @@ from src.ui.formatting import (
 )
 from src.utils.moon import calculate_moon_details, format_moon_label
 
+NONE_OPTION = "— None —"
+ADD_NEW_OPTION = "+ Add new..."
+
 
 def _combine_today_time(picked_time: time) -> str:
     """Combine today's date with a selected HH:MM time into an ISO minute string."""
@@ -51,6 +56,80 @@ def _parse_iso_dt(value: str | None) -> datetime | None:
 
 def _format_iso_minute(dt: datetime) -> str:
     return dt.replace(second=0, microsecond=0).isoformat(timespec="minutes")
+
+
+def build_optional_select_options(
+    known_values: list[str],
+    current_value: str | None = None,
+) -> tuple[list[str], int]:
+    """Build dropdown options [None, *known, Add new...] and default selection index."""
+    cleaned_map: dict[str, str] = {}
+    for raw in known_values:
+        cleaned = raw.strip()
+        if cleaned and cleaned.casefold() not in cleaned_map:
+            cleaned_map[cleaned.casefold()] = cleaned
+
+    current_clean = current_value.strip() if current_value else ""
+    if current_clean and current_clean.casefold() not in cleaned_map:
+        cleaned_map[current_clean.casefold()] = current_clean
+
+    sorted_values = sorted(cleaned_map.values(), key=str.casefold)
+    options = [NONE_OPTION, *sorted_values, ADD_NEW_OPTION]
+
+    if not current_clean:
+        return options, 0
+
+    target_key = current_clean.casefold()
+    for idx, opt in enumerate(options):
+        if opt.casefold() == target_key:
+            return options, idx
+    return options, 0
+
+
+def resolve_optional_select_value(choice: str, custom_text: str = "") -> str | None:
+    """Resolve an optional selectbox choice (plus custom input) into a clean value or None."""
+    if choice == NONE_OPTION:
+        return None
+    if choice == ADD_NEW_OPTION:
+        cleaned = custom_text.strip()
+        return cleaned if cleaned else None
+    cleaned = choice.strip()
+    return cleaned if cleaned else None
+
+
+def format_bait_rig_caption(bait: str | None, rig: str | None) -> str | None:
+    """Build a subtle catch-card caption for saved bait/rig values, or None if both unset."""
+    parts: list[str] = []
+    if bait and bait.strip():
+        parts.append(f"Bait: {bait.strip()}")
+    if rig and rig.strip():
+        parts.append(f"Rig: {rig.strip()}")
+    return " • ".join(parts) if parts else None
+
+
+def _render_optional_tackle_picker(
+    label: str,
+    known_values: list[str],
+    key_prefix: str,
+    current_value: str | None = None,
+    placeholder: str = "",
+) -> str | None:
+    """Render an optional autocomplete selectbox with '+ Add new...' text fallback."""
+    options, default_idx = build_optional_select_options(known_values, current_value=current_value)
+    choice = st.selectbox(
+        label,
+        options=options,
+        index=default_idx,
+        key=f"{key_prefix}_sel",
+    )
+    custom_text = ""
+    if choice == ADD_NEW_OPTION:
+        custom_text = st.text_input(
+            f"New {label}",
+            placeholder=placeholder,
+            key=f"{key_prefix}_txt",
+        )
+    return resolve_optional_select_value(choice, custom_text=custom_text)
 
 
 def _render_active_session_editor(
@@ -312,6 +391,24 @@ def _render_log_catch_editor(
         )
         new_caught_at = _combine_today_time(catch_t)
 
+        t1, t2 = st.columns(2)
+        with t1:
+            new_bait = _render_optional_tackle_picker(
+                label="Bait",
+                known_values=get_known_baits(db_path=db_path),
+                key_prefix=f"log_ce_bait_{catch_id}",
+                current_value=catch.get("bait"),
+                placeholder="e.g. Cell Boilie",
+            )
+        with t2:
+            new_rig = _render_optional_tackle_picker(
+                label="Rig",
+                known_values=get_known_rigs(db_path=db_path),
+                key_prefix=f"log_ce_rig_{catch_id}",
+                current_value=catch.get("rig"),
+                placeholder="e.g. Ronnie Rig",
+            )
+
         desc_val = st.text_input("Fish Description", value=catch.get("description") or "", key=f"log_ce_desc_{catch_id}")
         notes_val = st.text_input("Notes", value=catch.get("notes") or "", key=f"log_ce_notes_{catch_id}")
 
@@ -339,6 +436,8 @@ def _render_log_catch_editor(
                         notes=notes_val,
                         swim_stint_id=target_stint_id,
                         db_path=db_path,
+                        bait=new_bait,
+                        rig=new_rig,
                     )
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
@@ -367,6 +466,7 @@ def _render_log_catch_editor(
                 st.session_state.pop(f"log_edit_catch_{catch_id}", None)
                 st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
                 st.rerun()
+
 
 def render_log_tab(
     primary_unit: str = "lb",
@@ -602,13 +702,31 @@ def render_log_tab(
     moon_info = calculate_moon_details(datetime.fromisoformat(caught_at_iso))
     st.caption(f"Moon Phase at Catch: **{format_moon_label(moon_info['illumination_pct'], moon_info['phase_name'])}**")
 
+    t_col1, t_col2 = st.columns(2)
+    with t_col1:
+        selected_bait = _render_optional_tackle_picker(
+            label="Bait (optional)",
+            known_values=get_known_baits(db_path=db_path),
+            key_prefix="log_new_bait",
+            current_value=None,
+            placeholder="e.g. Cell Boilie",
+        )
+    with t_col2:
+        selected_rig = _render_optional_tackle_picker(
+            label="Rig (optional)",
+            known_values=get_known_rigs(db_path=db_path),
+            key_prefix="log_new_rig",
+            current_value=None,
+            placeholder="e.g. Ronnie Rig",
+        )
+
     description = st.text_input(
         "Fish Description",
         placeholder="e.g. Dark plated mirror, split tail, apple slice scales...",
     )
     notes = st.text_input(
-        "Notes (Bait / Rig / Misc)",
-        placeholder="e.g. 15mm Krill wafter over PVA mesh bag, Ronnie rig...",
+        "Notes (optional)",
+        placeholder="e.g. Over hemp & crushed boilies, tight to far margin...",
     )
 
     if st.button("LOG CATCH", type="primary", use_container_width=True):
@@ -639,6 +757,8 @@ def render_log_tab(
             "moon_phase": moon_info["phase_name"],
             "description": description,
             "notes": notes,
+            "bait": selected_bait,
+            "rig": selected_rig,
         }
 
         if stint_for_time and stint_for_time["swim_name"] != selected_swim:
@@ -662,6 +782,7 @@ def render_log_tab(
             catch_id = int(c["id"])
             catch_time = datetime.fromisoformat(c["caught_at"]).strftime("%H:%M")
             moon_str = format_moon_label(c["moon_illumination_pct"], c["moon_phase"])
+            tackle_str = format_bait_rig_caption(c.get("bait"), c.get("rig"))
             with st.container(border=True):
                 c_left, c_right = st.columns([5, 1])
                 with c_left:
@@ -676,6 +797,8 @@ def render_log_tab(
                         )
                         st.rerun()
                 st.caption(f"Moon: {moon_str}")
+                if tackle_str:
+                    st.caption(tackle_str)
                 if c.get("description"):
                     st.write(f"Fish: {c['description']}")
                 if c.get("notes"):

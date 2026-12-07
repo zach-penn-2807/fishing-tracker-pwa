@@ -10,7 +10,9 @@ from src.database.db import (
     delete_session,
     delete_swim_stint,
     get_all_sessions,
+    get_known_baits,
     get_known_lakes,
+    get_known_rigs,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
@@ -29,6 +31,12 @@ from src.ui.formatting import (
     kg_to_grams,
     lb_oz_to_grams,
 )
+from src.ui.log_tab import (
+    ADD_NEW_OPTION,
+    build_optional_select_options,
+    format_bait_rig_caption,
+    resolve_optional_select_value,
+)
 from src.utils.moon import format_moon_label
 
 
@@ -40,6 +48,31 @@ def _parse_iso_dt(value: str | None) -> datetime | None:
 
 def _format_iso_minute(dt: datetime) -> str:
     return dt.replace(second=0, microsecond=0).isoformat(timespec="minutes")
+
+
+def _render_optional_tackle_picker(
+    label: str,
+    known_values: list[str],
+    key_prefix: str,
+    current_value: str | None = None,
+    placeholder: str = "",
+) -> str | None:
+    """Render an optional autocomplete selectbox with '+ Add new...' text fallback."""
+    options, default_idx = build_optional_select_options(known_values, current_value=current_value)
+    choice = st.selectbox(
+        label,
+        options=options,
+        index=default_idx,
+        key=f"{key_prefix}_sel",
+    )
+    custom_text = ""
+    if choice == ADD_NEW_OPTION:
+        custom_text = st.text_input(
+            f"New {label}",
+            placeholder=placeholder,
+            key=f"{key_prefix}_txt",
+        )
+    return resolve_optional_select_value(choice, custom_text=custom_text)
 
 
 def _render_session_editor(
@@ -337,6 +370,24 @@ def _render_catch_editor(
             )
         new_caught_at = _format_iso_minute(datetime.combine(catch_d, catch_t))
 
+        t1, t2 = st.columns(2)
+        with t1:
+            new_bait = _render_optional_tackle_picker(
+                label="Bait",
+                known_values=get_known_baits(db_path=db_path),
+                key_prefix=f"sess_ce_bait_{catch_id}",
+                current_value=catch.get("bait"),
+                placeholder="e.g. Cell Boilie",
+            )
+        with t2:
+            new_rig = _render_optional_tackle_picker(
+                label="Rig",
+                known_values=get_known_rigs(db_path=db_path),
+                key_prefix=f"sess_ce_rig_{catch_id}",
+                current_value=catch.get("rig"),
+                placeholder="e.g. Ronnie Rig",
+            )
+
         desc_val = st.text_input(
             "Fish Description",
             value=catch.get("description") or "",
@@ -372,6 +423,8 @@ def _render_catch_editor(
                         notes=notes_val,
                         swim_stint_id=target_stint_id,
                         db_path=db_path,
+                        bait=new_bait,
+                        rig=new_rig,
                     )
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
@@ -503,6 +556,7 @@ def render_sessions_tab(
         catch_id = int(c["id"])
         catch_time = datetime.fromisoformat(c["caught_at"]).strftime("%H:%M")
         moon_str = format_moon_label(c["moon_illumination_pct"], c["moon_phase"])
+        tackle_str = format_bait_rig_caption(c.get("bait"), c.get("rig"))
         with st.container(border=True):
             c_left, c_right = st.columns([5, 1])
             with c_left:
@@ -518,6 +572,8 @@ def render_sessions_tab(
                     st.rerun()
 
             st.caption(f"Moon: {moon_str}")
+            if tackle_str:
+                st.caption(tackle_str)
             if c.get("description"):
                 st.write(f"Fish: {c['description']}")
             if c.get("notes"):
