@@ -10,6 +10,7 @@ from typing import Any
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, assert_not_live_db
 from src.database.transfer_db import ImportReport, import_v2_bundle
 from src.utils.moon import calculate_moon_details
+from src.utils.transfer import CURRENT_FORMAT_VERSION
 
 _DEMO_LAKES: dict[str, list[str]] = {
     "Willowbrook Pit": ["The Point", "Snag Bay", "Reed Bed", "Island Peg", "Shallow Spit"],
@@ -17,15 +18,42 @@ _DEMO_LAKES: dict[str, list[str]] = {
     "Kingfisher Gravel": ["Deep Margin", "Gravel Bar", "Bayside", "Old Jetty", "Stump Peg"],
 }
 
+_DEMO_LAKE_COORDS: dict[str, tuple[float, float]] = {
+    "Willowbrook Pit": (52.0406, -0.7594),
+    "Meadow Mere": (52.1356, -0.8920),
+    "Kingfisher Gravel": (51.9942, -0.6815),
+}
+
 _CARP_TYPES = ("Mirror", "Common")
 _RODS = ("Left", "Middle", "Right")
-_BAIT_NOTES = (
-    "Cell boilie over hemp",
-    "Krill pop-up on Ronnie rig",
-    "Sweetcorn over pellet bed",
-    "Tigernut snowman near margin",
-    "Scopex wafter on gravel spot",
-    "Single bright pop-up at dawn",
+_DEMO_BAITS = (
+    "Cell Boilie",
+    "Scopex Wafter",
+    "Pink Pop-Up",
+    "Sweetcorn",
+    "Krill Boilie",
+    "Tigernut",
+    "Pacific Tuna Wafter",
+    "Citruz Pop-Up",
+)
+_DEMO_RIGS = (
+    "Ronnie Rig",
+    "Blowback Rig",
+    "Hinged Stiff Rig",
+    "Slip-D Rig",
+    "German Rig",
+    "Chod Rig",
+    "Solid PVA Bag",
+)
+_PRESSURE_TRENDS = ("Rising", "Falling", "Steady")
+_WIND_DIRECTIONS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+_CATCH_NOTES = (
+    "Over a bed of hemp and crushed boilies",
+    "Tight to the far margin snags",
+    "Single hookbait on clear gravel spot",
+    "Cast to showing fish at first light",
+    "Steady take through dusk",
+    "Picked up on a quiet afternoon spell",
 )
 _SESSION_NOTES = (
     "Overnighter with light southwest breeze",
@@ -36,12 +64,23 @@ _SESSION_NOTES = (
 )
 
 
+def _sample_moon_times(caught_dt: datetime, rng: random.Random) -> tuple[str, str]:
+    """Generate plausible ISO-8601 UTC moonrise and moonset timestamps for the catch date."""
+    day_start = caught_dt.replace(hour=0, minute=0, second=0, microsecond=0)
+    rise_dt = day_start + timedelta(hours=rng.randint(15, 22), minutes=rng.randint(0, 59))
+    set_dt = rise_dt + timedelta(hours=rng.randint(8, 12), minutes=rng.randint(0, 59))
+    return (
+        f"{rise_dt.isoformat(timespec='seconds')}Z",
+        f"{set_dt.isoformat(timespec='seconds')}Z",
+    )
+
+
 def generate_demo_bundle(
     session_count: int | None = None,
     rng_seed: int | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Build a fully randomised, schema-valid v2.0 JSON bundle of closed sessions.
+    """Build a fully randomised, schema-valid v2.1 JSON bundle of closed sessions.
 
     All sessions are historical (closed) so demos can start a new live session
     interactively. All weights are stored in canonical integer ``weight_grams``.
@@ -111,6 +150,7 @@ def generate_demo_bundle(
             for offset_min in catch_offsets:
                 caught_dt = stint_start + timedelta(minutes=offset_min)
                 moon_info = calculate_moon_details(caught_dt)
+                moonrise_at, moonset_at = _sample_moon_times(caught_dt, rng)
 
                 # Realistic carp weight range: ~10 lb (4,536 g) to ~36 lb (16,329 g)
                 weight_grams = rng.randint(4536, 16329)
@@ -127,7 +167,17 @@ def generate_demo_bundle(
                         "moon_illumination_pct": float(moon_info["illumination_pct"]),
                         "moon_phase": str(moon_info["phase_name"]),
                         "description": "",
-                        "notes": rng.choice(_BAIT_NOTES),
+                        "notes": rng.choice(_CATCH_NOTES),
+                        "bait": rng.choice(_DEMO_BAITS),
+                        "rig": rng.choice(_DEMO_RIGS),
+                        "air_pressure_hpa": round(rng.uniform(992.0, 1032.0), 1),
+                        "pressure_trend": rng.choice(_PRESSURE_TRENDS),
+                        "wind_direction": rng.choice(_WIND_DIRECTIONS),
+                        "wind_speed_mph": round(rng.uniform(2.0, 22.0), 1),
+                        "temperature_c": round(rng.uniform(6.0, 24.0), 1),
+                        "photo_key": None,
+                        "moonrise_at": moonrise_at,
+                        "moonset_at": moonset_at,
                     }
                 )
 
@@ -143,10 +193,16 @@ def generate_demo_bundle(
             }
         )
 
+    lake_locations_payload = [
+        {"lake": lake, "latitude": lat, "longitude": lon}
+        for lake, (lat, lon) in sorted(_DEMO_LAKE_COORDS.items())
+    ]
+
     return {
-        "format_version": "2.0",
+        "format_version": CURRENT_FORMAT_VERSION,
         "exported_at": datetime.now(UTC).isoformat(),
         "source": "fishing_tracker_pwa_demo_seeder",
+        "lake_locations": lake_locations_payload,
         "sessions": sessions_payload,
     }
 
