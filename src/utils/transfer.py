@@ -6,8 +6,12 @@ from typing import Any
 
 from src.utils.moon import calculate_moon_details
 
+CURRENT_FORMAT_VERSION = "2.1"
+SUPPORTED_FORMAT_VERSIONS = {"2.0", "2.1"}
+
 VALID_CARP_TYPES = {"Mirror", "Common"}
 VALID_RODS = {"Left", "Middle", "Right"}
+VALID_PRESSURE_TRENDS = {"Rising", "Falling", "Steady"}
 
 
 @dataclass
@@ -24,6 +28,7 @@ class PreparedBundle:
     format_version: str
     source: str
     sessions: list[dict[str, Any]] = field(default_factory=list)
+    lake_locations: list[dict[str, Any]] = field(default_factory=list)
     anomalies: list[AnomalyFlag] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
     moon_backfilled_count: int = 0
@@ -36,6 +41,108 @@ def parse_iso_timestamp(value: Any) -> datetime | None:
         return datetime.fromisoformat(value.strip())
     except ValueError:
         return None
+
+
+def _parse_optional_text(value: Any) -> str | None:
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    return cleaned if cleaned else None
+
+
+def _parse_optional_float(
+    value: Any,
+    *,
+    catch_ref: str,
+    field_name: str,
+    errors: list[str],
+    allow_negative: bool = True,
+) -> float | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        errors.append(f"{catch_ref}: invalid '{field_name}' ({value!r}).")
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        errors.append(f"{catch_ref}: invalid '{field_name}' ({value!r}).")
+        return None
+    if not allow_negative and parsed < 0:
+        errors.append(f"{catch_ref}: '{field_name}' cannot be negative ({parsed}).")
+        return None
+    return parsed
+
+
+def _parse_optional_iso(
+    value: Any,
+    *,
+    catch_ref: str,
+    field_name: str,
+    errors: list[str],
+) -> str | None:
+    cleaned = _parse_optional_text(value)
+    if cleaned is None:
+        return None
+    if parse_iso_timestamp(cleaned) is None:
+        errors.append(f"{catch_ref}: invalid '{field_name}' ({cleaned!r}).")
+        return None
+    return cleaned
+
+
+def _parse_lake_locations(raw_locations: Any, errors: list[str]) -> list[dict[str, Any]]:
+    if raw_locations is None:
+        return []
+    if not isinstance(raw_locations, list):
+        errors.append("Bundle field 'lake_locations' must be a list.")
+        return []
+
+    prepared: list[dict[str, Any]] = []
+    for idx, raw_loc in enumerate(raw_locations):
+        ref = f"lake_location_{idx + 1:02d}"
+        if not isinstance(raw_loc, dict):
+            errors.append(f"{ref}: lake location entry is not an object.")
+            continue
+
+        lake = _parse_optional_text(raw_loc.get("lake") or raw_loc.get("lake_name"))
+        if not lake:
+            errors.append(f"{ref}: missing required 'lake'.")
+
+        raw_lat = raw_loc.get("latitude")
+        raw_lon = raw_loc.get("longitude")
+        lat: float | None = None
+        lon: float | None = None
+
+        if isinstance(raw_lat, bool) or raw_lat is None:
+            errors.append(f"{ref}: invalid or missing 'latitude' ({raw_lat!r}).")
+        else:
+            try:
+                lat = float(raw_lat)
+                if not (-90.0 <= lat <= 90.0):
+                    errors.append(f"{ref}: 'latitude' out of range ({lat}).")
+            except (TypeError, ValueError):
+                errors.append(f"{ref}: invalid 'latitude' ({raw_lat!r}).")
+
+        if isinstance(raw_lon, bool) or raw_lon is None:
+            errors.append(f"{ref}: invalid or missing 'longitude' ({raw_lon!r}).")
+        else:
+            try:
+                lon = float(raw_lon)
+                if not (-180.0 <= lon <= 180.0):
+                    errors.append(f"{ref}: 'longitude' out of range ({lon}).")
+            except (TypeError, ValueError):
+                errors.append(f"{ref}: invalid 'longitude' ({raw_lon!r}).")
+
+        if lake and lat is not None and lon is not None and -90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0:
+            prepared.append(
+                {
+                    "lake": lake,
+                    "latitude": lat,
+                    "longitude": lon,
+                }
+            )
+
+    return prepared
 
 
 def make_catch_match_key(catch: dict[str, Any]) -> tuple[str, int, str, str]:
@@ -77,7 +184,7 @@ def _compute_moon(dt: datetime) -> tuple[float, str]:
 
 
 def prepare_import_bundle(payload: Any) -> PreparedBundle:
-    """Validate a v2.0 JSON bundle, backfill unknown/0.0 moon data, and flag anomalies."""
+    """Validate a v2.0 or v2.1 JSON bundle, backfill unknown/0.0 moon data, and flag anomalies."""
     result = PreparedBundle(
         format_version=str(payload.get("format_version", "")) if isinstance(payload, dict) else "",
         source=str(payload.get("source", "uploaded_json")) if isinstance(payload, dict) else "uploaded_json",
@@ -87,14 +194,19 @@ def prepare_import_bundle(payload: Any) -> PreparedBundle:
         result.errors.append("Root JSON must be an object.")
         return result
 
-    if result.format_version != "2.0":
-        result.errors.append(f"Unsupported format_version '{result.format_version}'. Expected '2.0'.")
+    if result.format_version not in SUPPORTED_FORMAT_VERSIONS:
+        supported = ", ".join(sorted(SUPPORTED_FORMAT_VERSIONS))
+        result.errors.append(
+            f"Unsupported format_version '{result.format_version}'. Expected one of: {supported}."
+        )
         return result
 
     raw_sessions = payload.get("sessions")
     if not isinstance(raw_sessions, list):
         result.errors.append("Bundle is missing a 'sessions' list.")
         return result
+
+    result.lake_locations = _parse_lake_locations(payload.get("lake_locations"), result.errors)
 
     for s_idx, raw_sess in enumerate(raw_sessions):
         if not isinstance(raw_sess, dict):
@@ -264,6 +376,49 @@ def prepare_import_bundle(payload: Any) -> PreparedBundle:
                 except (TypeError, ValueError):
                     moon_pct = 0.0
 
+            bait = _parse_optional_text(raw_catch.get("bait"))
+            rig = _parse_optional_text(raw_catch.get("rig"))
+            air_pressure_hpa = _parse_optional_float(
+                raw_catch.get("air_pressure_hpa"),
+                catch_ref=catch_ref,
+                field_name="air_pressure_hpa",
+                errors=result.errors,
+                allow_negative=False,
+            )
+            pressure_trend = _parse_optional_text(raw_catch.get("pressure_trend"))
+            if pressure_trend is not None and pressure_trend not in VALID_PRESSURE_TRENDS:
+                result.errors.append(
+                    f"{catch_ref}: invalid pressure_trend '{pressure_trend}'."
+                )
+            wind_direction = _parse_optional_text(raw_catch.get("wind_direction"))
+            wind_speed_mph = _parse_optional_float(
+                raw_catch.get("wind_speed_mph"),
+                catch_ref=catch_ref,
+                field_name="wind_speed_mph",
+                errors=result.errors,
+                allow_negative=False,
+            )
+            temperature_c = _parse_optional_float(
+                raw_catch.get("temperature_c"),
+                catch_ref=catch_ref,
+                field_name="temperature_c",
+                errors=result.errors,
+                allow_negative=True,
+            )
+            photo_key = _parse_optional_text(raw_catch.get("photo_key"))
+            moonrise_at = _parse_optional_iso(
+                raw_catch.get("moonrise_at"),
+                catch_ref=catch_ref,
+                field_name="moonrise_at",
+                errors=result.errors,
+            )
+            moonset_at = _parse_optional_iso(
+                raw_catch.get("moonset_at"),
+                catch_ref=catch_ref,
+                field_name="moonset_at",
+                errors=result.errors,
+            )
+
             linked_stint_id = str(raw_catch.get("temp_stint_id") or "").strip()
             linked_stint = stints_by_temp_id.get(linked_stint_id)
             if linked_stint_id and linked_stint is None:
@@ -310,6 +465,16 @@ def prepare_import_bundle(payload: Any) -> PreparedBundle:
                 "moon_phase": moon_phase,
                 "description": str(raw_catch.get("description") or ""),
                 "notes": str(raw_catch.get("notes") or ""),
+                "bait": bait,
+                "rig": rig,
+                "air_pressure_hpa": air_pressure_hpa,
+                "pressure_trend": pressure_trend,
+                "wind_direction": wind_direction,
+                "wind_speed_mph": wind_speed_mph,
+                "temperature_c": temperature_c,
+                "photo_key": photo_key,
+                "moonrise_at": moonrise_at,
+                "moonset_at": moonset_at,
             }
             prepared_catches.append(catch_obj)
 
