@@ -10,7 +10,7 @@ from pathlib import Path
 LIVE_DB_PATH = Path("data/fishing.db")
 TEST_DB_PATH = Path("data/fishing_test.db")
 
-_CANONICAL_TABLES = ("sessions", "swim_stints", "catches")
+_CANONICAL_TABLES = ("sessions", "swim_stints", "catches", "lake_locations")
 
 
 def resolve_db_path(is_test_mode: bool) -> Path:

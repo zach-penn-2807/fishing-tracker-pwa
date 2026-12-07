@@ -14,6 +14,40 @@ DB_PATH = LIVE_DB_PATH
 VALID_CARP_TYPES = ("Mirror", "Common")
 VALID_RODS = ("Left", "Middle", "Right")
 
+CATCHES_V21_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("bait", "TEXT"),
+    ("rig", "TEXT"),
+    ("air_pressure_hpa", "REAL"),
+    ("pressure_trend", "TEXT"),
+    ("wind_direction", "TEXT"),
+    ("wind_speed_mph", "REAL"),
+    ("temperature_c", "REAL"),
+    ("photo_key", "TEXT"),
+    ("moonrise_at", "TEXT"),
+    ("moonset_at", "TEXT"),
+)
+
+
+def _normalize_optional_text(value: str | None) -> str | None:
+    """Strip whitespace from optional text fields, converting blank strings to None."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    return cleaned if cleaned else None
+
+
+def _dedupe_clean_values(values: list[str | None]) -> list[str]:
+    """Trim whitespace, drop blanks, deduplicate case-insensitively, and sort alphabetically."""
+    seen: dict[str, str] = {}
+    for raw in values:
+        cleaned = _normalize_optional_text(raw)
+        if cleaned is None:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen[key] = cleaned
+    return sorted(seen.values(), key=str.casefold)
+
 
 def _resolve_target_path(db_path: Path | str | None) -> Path:
     return Path(db_path) if db_path is not None else DB_PATH
@@ -30,8 +64,21 @@ def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
     return conn
 
 
+def _migrate_catches_v21_columns(conn: sqlite3.Connection) -> None:
+    """Idempotently append any missing v2.1 nullable columns to the catches table."""
+    existing_columns = {
+        row["name"]
+        for row in conn.execute("PRAGMA table_info(catches);").fetchall()
+    }
+    for column_name, column_type in CATCHES_V21_COLUMNS:
+        if column_name not in existing_columns:
+            conn.execute(
+                f"ALTER TABLE catches ADD COLUMN {column_name} {column_type};"
+            )
+
+
 def init_db(db_path: Path | str | None = None) -> None:
-    """Create v2 tables and indexes if they do not already exist."""
+    """Create v2.1 tables/indexes and idempotently migrate existing v2.0 databases."""
     with closing(get_connection(db_path)) as conn:
         with conn:
             conn.executescript(
@@ -68,8 +115,24 @@ def init_db(db_path: Path | str | None = None) -> None:
                     description TEXT,
                     notes TEXT,
                     synced INTEGER NOT NULL DEFAULT 1,
+                    bait TEXT,
+                    rig TEXT,
+                    air_pressure_hpa REAL,
+                    pressure_trend TEXT,
+                    wind_direction TEXT,
+                    wind_speed_mph REAL,
+                    temperature_c REAL,
+                    photo_key TEXT,
+                    moonrise_at TEXT,
+                    moonset_at TEXT,
                     FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
                     FOREIGN KEY (swim_stint_id) REFERENCES swim_stints(id) ON DELETE SET NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS lake_locations (
+                    lake TEXT PRIMARY KEY,
+                    latitude REAL NOT NULL,
+                    longitude REAL NOT NULL
                 );
 
                 CREATE INDEX IF NOT EXISTS idx_catches_lake_swim ON catches(lake_name, swim_name);
@@ -77,6 +140,10 @@ def init_db(db_path: Path | str | None = None) -> None:
                 CREATE INDEX IF NOT EXISTS idx_catches_weight ON catches(weight_grams);
                 CREATE INDEX IF NOT EXISTS idx_catches_moon ON catches(moon_phase);
                 """
+            )
+            _migrate_catches_v21_columns(conn)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_catches_bait_rig ON catches(bait, rig);"
             )
 
 
@@ -95,6 +162,7 @@ def clear_test_database(
             conn.execute("DELETE FROM catches;")
             conn.execute("DELETE FROM swim_stints;")
             conn.execute("DELETE FROM sessions;")
+            conn.execute("DELETE FROM lake_locations;")
 
 
 # --- Session & Swim Stint Lifecycle ---
@@ -453,6 +521,17 @@ def log_catch(
     description: str = "",
     notes: str = "",
     db_path: Path | str | None = None,
+    *,
+    bait: str | None = None,
+    rig: str | None = None,
+    air_pressure_hpa: float | None = None,
+    pressure_trend: str | None = None,
+    wind_direction: str | None = None,
+    wind_speed_mph: float | None = None,
+    temperature_c: float | None = None,
+    photo_key: str | None = None,
+    moonrise_at: str | None = None,
+    moonset_at: str | None = None,
 ) -> int:
     """Insert a carp catch record with automatic moon illumination % and phase."""
     ts = caught_at or datetime.now().isoformat(timespec="minutes")
@@ -468,9 +547,12 @@ def log_catch(
                 INSERT INTO catches (
                     session_id, swim_stint_id, lake_name, swim_name,
                     carp_type, rod, weight_grams, caught_at,
-                    moon_illumination_pct, moon_phase, description, notes
+                    moon_illumination_pct, moon_phase, description, notes,
+                    bait, rig, air_pressure_hpa, pressure_trend,
+                    wind_direction, wind_speed_mph, temperature_c,
+                    photo_key, moonrise_at, moonset_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     session_id,
@@ -485,6 +567,16 @@ def log_catch(
                     moon_phase,
                     description.strip(),
                     notes.strip(),
+                    _normalize_optional_text(bait),
+                    _normalize_optional_text(rig),
+                    float(air_pressure_hpa) if air_pressure_hpa is not None else None,
+                    _normalize_optional_text(pressure_trend),
+                    _normalize_optional_text(wind_direction),
+                    float(wind_speed_mph) if wind_speed_mph is not None else None,
+                    float(temperature_c) if temperature_c is not None else None,
+                    _normalize_optional_text(photo_key),
+                    _normalize_optional_text(moonrise_at),
+                    _normalize_optional_text(moonset_at),
                 ),
             )
             return int(cur.lastrowid)
@@ -501,6 +593,17 @@ def update_catch(
     notes: str = "",
     swim_stint_id: int | None = ...,  # type: ignore[assignment]
     db_path: Path | str | None = None,
+    *,
+    bait: str | None = ...,  # type: ignore[assignment]
+    rig: str | None = ...,  # type: ignore[assignment]
+    air_pressure_hpa: float | None = ...,  # type: ignore[assignment]
+    pressure_trend: str | None = ...,  # type: ignore[assignment]
+    wind_direction: str | None = ...,  # type: ignore[assignment]
+    wind_speed_mph: float | None = ...,  # type: ignore[assignment]
+    temperature_c: float | None = ...,  # type: ignore[assignment]
+    photo_key: str | None = ...,  # type: ignore[assignment]
+    moonrise_at: str | None = ...,  # type: ignore[assignment]
+    moonset_at: str | None = ...,  # type: ignore[assignment]
 ) -> dict[str, Any]:
     """Update an existing catch, recalculating moon data when caught_at changes.
 
@@ -531,6 +634,48 @@ def update_catch(
         moon_phase = str(existing["moon_phase"])
 
     target_stint_id = existing["swim_stint_id"] if swim_stint_id is ... else swim_stint_id
+    target_bait = existing["bait"] if bait is ... else _normalize_optional_text(bait)
+    target_rig = existing["rig"] if rig is ... else _normalize_optional_text(rig)
+    target_pressure = (
+        existing["air_pressure_hpa"]
+        if air_pressure_hpa is ...
+        else (float(air_pressure_hpa) if air_pressure_hpa is not None else None)
+    )
+    target_pressure_trend = (
+        existing["pressure_trend"]
+        if pressure_trend is ...
+        else _normalize_optional_text(pressure_trend)
+    )
+    target_wind_dir = (
+        existing["wind_direction"]
+        if wind_direction is ...
+        else _normalize_optional_text(wind_direction)
+    )
+    target_wind_speed = (
+        existing["wind_speed_mph"]
+        if wind_speed_mph is ...
+        else (float(wind_speed_mph) if wind_speed_mph is not None else None)
+    )
+    target_temp = (
+        existing["temperature_c"]
+        if temperature_c is ...
+        else (float(temperature_c) if temperature_c is not None else None)
+    )
+    target_photo_key = (
+        existing["photo_key"]
+        if photo_key is ...
+        else _normalize_optional_text(photo_key)
+    )
+    target_moonrise = (
+        existing["moonrise_at"]
+        if moonrise_at is ...
+        else _normalize_optional_text(moonrise_at)
+    )
+    target_moonset = (
+        existing["moonset_at"]
+        if moonset_at is ...
+        else _normalize_optional_text(moonset_at)
+    )
 
     with closing(get_connection(db_path)) as conn:
         with conn:
@@ -546,7 +691,17 @@ def update_catch(
                     moon_illumination_pct = ?,
                     moon_phase = ?,
                     description = ?,
-                    notes = ?
+                    notes = ?,
+                    bait = ?,
+                    rig = ?,
+                    air_pressure_hpa = ?,
+                    pressure_trend = ?,
+                    wind_direction = ?,
+                    wind_speed_mph = ?,
+                    temperature_c = ?,
+                    photo_key = ?,
+                    moonrise_at = ?,
+                    moonset_at = ?
                 WHERE id = ?
                 """,
                 (
@@ -560,6 +715,16 @@ def update_catch(
                     moon_phase,
                     description.strip(),
                     notes.strip(),
+                    target_bait,
+                    target_rig,
+                    target_pressure,
+                    target_pressure_trend,
+                    target_wind_dir,
+                    target_wind_speed,
+                    target_temp,
+                    target_photo_key,
+                    target_moonrise,
+                    target_moonset,
                     catch_id,
                 ),
             )
@@ -583,7 +748,6 @@ def update_catch(
         "catch": updated,
         "stint_mismatch": stint_mismatch,
     }
-
 
 def delete_catch(
     catch_id: int,
@@ -668,6 +832,99 @@ def get_swims_for_lake(
         return [r["swim_name"] for r in rows]
 
 
+def get_known_baits(db_path: Path | str | None = None) -> list[str]:
+    """Return distinct non-empty bait names, trimmed and deduplicated case-insensitively."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT bait FROM catches WHERE bait IS NOT NULL ORDER BY id ASC"
+        ).fetchall()
+        return _dedupe_clean_values([r["bait"] for r in rows])
+
+
+def get_known_rigs(db_path: Path | str | None = None) -> list[str]:
+    """Return distinct non-empty rig names, trimmed and deduplicated case-insensitively."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT rig FROM catches WHERE rig IS NOT NULL ORDER BY id ASC"
+        ).fetchall()
+        return _dedupe_clean_values([r["rig"] for r in rows])
+
+
+def upsert_lake_location(
+    lake: str,
+    latitude: float,
+    longitude: float,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Insert or update privacy-safe coordinates for a lake."""
+    clean_lake = lake.strip()
+    if not clean_lake:
+        raise ValueError("Lake name cannot be empty.")
+    lat = float(latitude)
+    lon = float(longitude)
+    if not (-90.0 <= lat <= 90.0):
+        raise ValueError("Latitude must be between -90 and 90.")
+    if not (-180.0 <= lon <= 180.0):
+        raise ValueError("Longitude must be between -180 and 180.")
+
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            conn.execute(
+                """
+                INSERT INTO lake_locations (lake, latitude, longitude)
+                VALUES (?, ?, ?)
+                ON CONFLICT(lake) DO UPDATE SET
+                    latitude = excluded.latitude,
+                    longitude = excluded.longitude
+                """,
+                (clean_lake, lat, lon),
+            )
+
+    location = get_lake_location(clean_lake, db_path=db_path)
+    assert location is not None
+    return location
+
+
+def get_lake_location(
+    lake: str,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Return stored coordinates for a lake, or None if not configured."""
+    clean_lake = lake.strip()
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            "SELECT lake, latitude, longitude FROM lake_locations WHERE lake = ?",
+            (clean_lake,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_all_lake_locations(db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    """Return all configured lake locations sorted alphabetically by lake name."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT lake, latitude, longitude FROM lake_locations ORDER BY lake ASC"
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def delete_lake_location(
+    lake: str,
+    db_path: Path | str | None = None,
+) -> int:
+    """Delete a lake location entry by lake name."""
+    clean_lake = lake.strip()
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            cur = conn.execute(
+                "DELETE FROM lake_locations WHERE lake = ?",
+                (clean_lake,),
+            )
+            if cur.rowcount == 0:
+                raise LookupError(f"Lake location '{clean_lake}' not found.")
+            return int(cur.rowcount)
+
+
 def query_catches(
     session_id: int | None = None,
     lake_name: str | None = None,
@@ -678,8 +935,11 @@ def query_catches(
     min_grams: int | None = None,
     max_grams: int | None = None,
     db_path: Path | str | None = None,
+    *,
+    bait: str | None = None,
+    rig: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Query catches with optional compound filters (size > X / < Y, lake, swim, rod, variety, moon)."""
+    """Query catches with optional compound filters (size > X / < Y, lake, swim, rod, variety, moon, bait, rig)."""
     clauses: list[str] = []
     params: list[Any] = []
 
@@ -707,6 +967,12 @@ def query_catches(
     if max_grams is not None:
         clauses.append("weight_grams < ?")
         params.append(int(max_grams))
+    if bait:
+        clauses.append("LOWER(TRIM(bait)) = LOWER(TRIM(?))")
+        params.append(bait)
+    if rig:
+        clauses.append("LOWER(TRIM(rig)) = LOWER(TRIM(?))")
+        params.append(rig)
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     sql = f"SELECT * FROM catches {where_sql} ORDER BY caught_at DESC, id DESC"
