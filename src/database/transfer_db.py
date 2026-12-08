@@ -8,6 +8,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.database.connection import (
+    LibSQLConnectionAdapter,
+    is_schema_initialized,
+    mark_schema_initialized,
+    open_connection,
+)
+from src.database.env import LIVE_DB_PATH
 from src.utils.transfer import (
     CURRENT_FORMAT_VERSION,
     PreparedBundle,
@@ -15,7 +22,8 @@ from src.utils.transfer import (
     prepare_import_bundle,
 )
 
-DEFAULT_DB_PATH = Path("data/fishing.db")
+DEFAULT_DB_PATH = LIVE_DB_PATH
+DBConnection = sqlite3.Connection | LibSQLConnectionAdapter
 
 _CATCHES_V21_COLUMNS: tuple[tuple[str, str], ...] = (
     ("bait", "TEXT"),
@@ -114,7 +122,7 @@ class ImportReport:
     lake_locations_upserted: int = 0
 
 
-def _ensure_v21_columns(conn: sqlite3.Connection) -> None:
+def _ensure_v21_columns(conn: DBConnection) -> None:
     """Idempotently append any missing v2.1 columns when opening a legacy v2.0 DB."""
     existing_columns = {
         row["name"]
@@ -127,19 +135,21 @@ def _ensure_v21_columns(conn: sqlite3.Connection) -> None:
             )
 
 
-def connect_db(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
-    path = Path(db_path)
-    if str(path) != ":memory:":
-        path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    conn.executescript(SCHEMA_SQL)
-    _ensure_v21_columns(conn)
+def connect_db(db_path: str | Path = DEFAULT_DB_PATH) -> DBConnection:
+    """Open a transfer DB connection routed to Turso (Live + configured) or local SQLite."""
+    conn = open_connection(db_path, live_db_path=LIVE_DB_PATH)
+    if not is_schema_initialized(db_path, live_db_path=LIVE_DB_PATH):
+        with conn:
+            conn.executescript(SCHEMA_SQL)
+            _ensure_v21_columns(conn)
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_catches_bait_rig ON catches(bait, rig);"
+            )
+        mark_schema_initialized(db_path, live_db_path=LIVE_DB_PATH)
     return conn
 
 
-def _fetch_existing_catch_keys(conn: sqlite3.Connection) -> set[tuple[str, int, str, str]]:
+def _fetch_existing_catch_keys(conn: DBConnection) -> set[tuple[str, int, str, str]]:
     rows = conn.execute(
         "SELECT caught_at, weight_grams, carp_type, rod FROM catches"
     ).fetchall()
