@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "libsql>=0.1.11",
     "plotly>=7.2.0",
     "streamlit>=1.67.0",
     "streamlit-js-eval>=1.0.0",
