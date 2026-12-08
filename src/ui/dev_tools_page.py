@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
+from src.database.config import DEFAULT_ENV_FILE
+from src.database.connection import describe_storage_target
 from src.database.db import (
     clear_test_database,
     get_all_sessions,
@@ -57,8 +59,28 @@ def clear_environment_transient_state(session_state: MutableMapping[str, Any]) -
     return keys_to_remove
 
 
+def format_storage_status(
+    db_path: Path | str,
+    *,
+    live_db_path: Path | str = LIVE_DB_PATH,
+    environ: Mapping[str, str] | None = None,
+    env_file: Path | str | None = DEFAULT_ENV_FILE,
+    allow_dotenv: bool | None = None,
+) -> str:
+    """Return a safe, human-readable storage backend label (never includes secrets)."""
+    storage = describe_storage_target(
+        db_path,
+        live_db_path=live_db_path,
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
+    )
+    return f"{storage.label} ({storage.target})"
+
+
 def _render_environment_section(db_path: Path, is_test_mode: bool) -> None:
     env_label = get_environment_label(is_test_mode)
+    storage_status = format_storage_status(db_path)
 
     st.subheader("Database Environment")
     st.caption(
@@ -83,7 +105,7 @@ def _render_environment_section(db_path: Path, is_test_mode: bool) -> None:
         init_db(resolve_db_path(desired_test_mode))
         st.rerun()
 
-    st.markdown(f"**Current Mode:** `{env_label}`  |  **Active Database:** `{db_path}`")
+    st.markdown(f"**Current Mode:** `{env_label}`  |  **Storage Backend:** `{storage_status}`")
 
     st.divider()
     st.subheader("Test Data Controls")
@@ -160,10 +182,11 @@ def render_dev_tools_page(
 ) -> None:
     active_db_path = Path(db_path) if db_path is not None else resolve_db_path(is_test_mode)
     env_label = get_environment_label(is_test_mode)
+    storage_status = format_storage_status(active_db_path)
 
     st.title("Dev Tools")
     st.caption(
-        f"Active environment: **{env_label}** (`{active_db_path}`). "
+        f"Active environment: **{env_label}** (`{storage_status}`). "
         "Manage Test/Live databases, demo data, and JSON backups."
     )
 
