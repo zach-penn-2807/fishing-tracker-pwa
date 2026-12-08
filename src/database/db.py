@@ -6,6 +6,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from src.database.connection import (
+    LibSQLConnectionAdapter,
+    is_schema_initialized,
+    mark_schema_initialized,
+    open_connection,
+)
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, assert_not_live_db
 from src.utils.moon import calculate_moon_details
 
@@ -52,19 +58,17 @@ def _dedupe_clean_values(values: list[str | None]) -> list[str]:
 def _resolve_target_path(db_path: Path | str | None) -> Path:
     return Path(db_path) if db_path is not None else DB_PATH
 
-
-def get_connection(db_path: Path | str | None = None) -> sqlite3.Connection:
-    """Open a SQLite connection with Row dict-like access and foreign keys enabled."""
+def get_connection(
+    db_path: Path | str | None = None,
+) -> sqlite3.Connection | LibSQLConnectionAdapter:
+    """Open a database connection routed to Turso (Live + configured) or local SQLite."""
     target = _resolve_target_path(db_path)
-    if str(target) != ":memory:":
-        target.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(target)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
+    return open_connection(target, live_db_path=LIVE_DB_PATH)
 
 
-def _migrate_catches_v21_columns(conn: sqlite3.Connection) -> None:
+def _migrate_catches_v21_columns(
+    conn: sqlite3.Connection | LibSQLConnectionAdapter,
+) -> None:
     """Idempotently append any missing v2.1 nullable columns to the catches table."""
     existing_columns = {
         row["name"]
@@ -77,9 +81,13 @@ def _migrate_catches_v21_columns(conn: sqlite3.Connection) -> None:
             )
 
 
-def init_db(db_path: Path | str | None = None) -> None:
+def init_db(db_path: Path | str | None = None, *, force: bool = False) -> None:
     """Create v2.1 tables/indexes and idempotently migrate existing v2.0 databases."""
-    with closing(get_connection(db_path)) as conn:
+    target = _resolve_target_path(db_path)
+    if not force and is_schema_initialized(target, live_db_path=LIVE_DB_PATH):
+        return
+
+    with closing(get_connection(target)) as conn:
         with conn:
             conn.executescript(
                 """
@@ -145,6 +153,8 @@ def init_db(db_path: Path | str | None = None) -> None:
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_catches_bait_rig ON catches(bait, rig);"
             )
+
+    mark_schema_initialized(target, live_db_path=LIVE_DB_PATH)
 
 
 def clear_test_database(

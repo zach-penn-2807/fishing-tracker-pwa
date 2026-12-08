@@ -1,8 +1,7 @@
-"""Environment path resolution and safety guards for Live vs. Test SQLite databases."""
+"""Environment path resolution and safety guards for Live vs. Test databases."""
 
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -44,17 +43,23 @@ def assert_not_live_db(
         )
 
 
-def is_database_empty(db_path: Path | str) -> bool:
-    """Return True only if the database file does not exist or all tables have 0 rows."""
-    path = Path(db_path)
-    if not path.exists():
-        return True
+def is_database_empty(
+    db_path: Path | str,
+    live_db_path: Path | str = LIVE_DB_PATH,
+) -> bool:
+    """Return True only if the target database does not exist or all tables have 0 rows."""
+    from src.database.connection import open_connection, should_use_turso
 
-    with closing(sqlite3.connect(path)) as conn:
-        cursor = conn.cursor()
+    using_turso = should_use_turso(db_path, live_db_path=live_db_path)
+    if not using_turso:
+        path = Path(db_path)
+        if str(path) != ":memory:" and not path.exists():
+            return True
+
+    with closing(open_connection(db_path, live_db_path=live_db_path)) as conn:
         existing_tables = {
             row[0]
-            for row in cursor.execute(
+            for row in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             ).fetchall()
         }
@@ -62,8 +67,8 @@ def is_database_empty(db_path: Path | str) -> bool:
         for table in _CANONICAL_TABLES:
             if table not in existing_tables:
                 continue
-            count = cursor.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-            if count > 0:
+            count_row = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+            if count_row is not None and int(count_row[0]) > 0:
                 return False
 
     return True
