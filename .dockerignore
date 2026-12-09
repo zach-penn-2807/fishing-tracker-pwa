@@ -22,8 +22,10 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+data/demo_sessions/
 .env
 .env.*
+cloudrun.env.yaml
 
 # Legacy ETL raw input, scripts, and outputs
 scripts/
