@@ -19,6 +19,7 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+data/demo_sessions/
 
 # Legacy fishing notes ETL raw input and generated outputs
 scripts/etl/raw_notes.txt

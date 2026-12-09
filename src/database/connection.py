@@ -362,6 +362,26 @@ def mark_schema_initialized(
         _INITIALIZED_TARGETS.add(cache_key)
 
 
+def evict_schema_init_cache(
+    db_path: Path | str | None = None,
+    *,
+    live_db_path: Path | str = LIVE_DB_PATH,
+    environ: Mapping[str, str] | None = None,
+    env_file: Path | str | None = DEFAULT_ENV_FILE,
+    allow_dotenv: bool | None = None,
+) -> None:
+    """Remove a single target database from the in-process schema init cache."""
+    cache_key = get_target_cache_key(
+        db_path=db_path,
+        live_db_path=live_db_path,
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
+    )
+    if cache_key is not None:
+        _INITIALIZED_TARGETS.discard(cache_key)
+
+
 def reset_schema_init_cache() -> None:
     """Clear the in-process lazy schema initialization cache (useful for tests)."""
     _INITIALIZED_TARGETS.clear()

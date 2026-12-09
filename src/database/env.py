@@ -1,4 +1,4 @@
-"""Environment path resolution and safety guards for Live vs. Test databases."""
+"""Environment path resolution and safety guards for Live, Test, and Demo databases."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from pathlib import Path
 
 LIVE_DB_PATH = Path("data/fishing.db")
 TEST_DB_PATH = Path("data/fishing_test.db")
+DEMO_SESSIONS_DIR = Path("data/demo_sessions")
 
 _CANONICAL_TABLES = ("sessions", "swim_stints", "catches", "lake_locations")
 
@@ -20,8 +21,26 @@ def resolve_db_path(is_test_mode: bool) -> Path:
     return TEST_DB_PATH if is_test_mode else LIVE_DB_PATH
 
 
-def get_environment_label(is_test_mode: bool) -> str:
+def is_demo_db_path(
+    db_path: Path | str,
+    demo_dir: Path | str = DEMO_SESSIONS_DIR,
+) -> bool:
+    """Return True if ``db_path`` is a file located inside the Demo sessions directory."""
+    if str(db_path) == ":memory:":
+        return False
+    target = Path(db_path).resolve()
+    root = Path(demo_dir).resolve()
+    try:
+        target.relative_to(root)
+    except ValueError:
+        return False
+    return target != root
+
+
+def get_environment_label(is_test_mode: bool, *, is_demo_mode: bool = False) -> str:
     """Return a clear, user-facing environment label."""
+    if is_demo_mode:
+        return "Demo"
     return "Test" if is_test_mode else "Live"
 
 
@@ -31,8 +50,8 @@ def assert_not_live_db(
 ) -> None:
     """Raise ValueError if ``db_path`` points to the live database.
 
-    All destructive test-only helpers (clear test DB, seed test DB) must call
-    this guard before modifying any rows.
+    All destructive test/demo-only helpers (clear, seed) must call this guard
+    before modifying any rows.
     """
     target = Path(db_path).resolve()
     live = Path(live_db_path).resolve()
@@ -77,9 +96,16 @@ def is_database_empty(
 def build_backup_filename(
     is_test_mode: bool,
     now: datetime | None = None,
+    *,
+    is_demo_mode: bool = False,
 ) -> str:
     """Build a clearly labelled JSON backup filename for browser downloads."""
     timestamp_dt = now if now is not None else datetime.now(UTC)
     stamp = timestamp_dt.strftime("%Y%m%d_%H%M%S")
-    prefix = "fishing_test_backup" if is_test_mode else "fishing_live_backup"
+    if is_demo_mode:
+        prefix = "fishing_demo_backup"
+    elif is_test_mode:
+        prefix = "fishing_test_backup"
+    else:
+        prefix = "fishing_live_backup"
     return f"{prefix}_{stamp}.json"
