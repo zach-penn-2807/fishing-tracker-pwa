@@ -39,6 +39,12 @@ from src.utils.auth import (
     get_lockout_status,
     load_auth_config,
 )
+from src.utils.notifications import (
+    NotificationConfig,
+    UrlOpener,
+    notify_owner_lockout_triggered,
+    notify_owner_login_success,
+)
 from src.utils.seeder import seed_test_database
 
 TEST_MODE_STATE_KEY = "is_test_mode"
@@ -117,8 +123,11 @@ def handle_owner_unlock_submit(
     *,
     demo_dir: Path | str = DEMO_SESSIONS_DIR,
     now: datetime | None = None,
+    notify_config: NotificationConfig | None = None,
+    notify_opener: UrlOpener | None = None,
 ) -> UnlockResult:
-    """Verify an owner passphrase submission and transition session state into Live Mode on success."""
+    """Verify an owner passphrase submission, transition to Live Mode, and send security alerts."""
+    was_locked = get_lockout_status(session_state, now=now).is_locked
     result = attempt_owner_unlock(
         candidate,
         stored_hash,
@@ -131,6 +140,19 @@ def handle_owner_unlock_submit(
         release_demo_sandbox(session_state, demo_dir=demo_dir)
         clear_environment_transient_state(session_state)
         queue_set_owner_cookie(session_state, result.token)
+        notify_owner_login_success(
+            now=now,
+            config=notify_config,
+            opener=notify_opener,
+        )
+    elif not was_locked and result.lockout.is_locked:
+        notify_owner_lockout_triggered(
+            failed_attempts=result.lockout.failed_attempts,
+            lockout_seconds=result.lockout.remaining_seconds,
+            now=now,
+            config=notify_config,
+            opener=notify_opener,
+        )
     return result
 
 
