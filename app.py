@@ -1,11 +1,23 @@
 from __future__ import annotations
 
+from collections.abc import MutableMapping
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
 import streamlit as st
 
 from src.database.db import init_db
-from src.database.env import resolve_db_path
+from src.database.demo_sandbox import provision_demo_sandbox
+from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, resolve_db_path
 from src.ui.analytics_tab import render_analytics_tab
-from src.ui.dev_tools_page import TEST_MODE_STATE_KEY, render_dev_tools_page
+from src.ui.auth_cookie import flush_pending_owner_cookie, get_owner_cookie_token
+from src.ui.dev_tools_page import (
+    OWNER_UNLOCKED_STATE_KEY,
+    TEST_MODE_STATE_KEY,
+    render_dev_tools_page,
+)
 from src.ui.formatting import (
     PRIMARY_UNIT_STATE_KEY,
     VALID_WEIGHT_UNITS,
@@ -15,8 +27,86 @@ from src.ui.formatting import (
 from src.ui.log_tab import render_log_tab
 from src.ui.pwa_helper import inject_pwa_head, render_connection_banner
 from src.ui.sessions_tab import render_sessions_tab
+from src.utils.auth import AuthConfig, load_auth_config, verify_owner_token
 
 _DISPLAY_UNIT_WIDGET_KEY = "display_unit_selector_widget"
+
+
+@dataclass(frozen=True)
+class AppModeContext:
+    """Resolved runtime mode and database target for the current browser session."""
+
+    public_demo_enabled: bool
+    is_demo_mode: bool
+    is_test_mode: bool
+    active_db_path: Path
+    auth_config: AuthConfig
+
+
+def resolve_app_mode(
+    session_state: MutableMapping[str, Any],
+    *,
+    auth_config: AuthConfig | None = None,
+    cookie_token: str | None = None,
+    demo_dir: Path | str = DEMO_SESSIONS_DIR,
+    live_db_path: Path | str = LIVE_DB_PATH,
+    session_count: int | None = None,
+    rng_seed: int | None = None,
+    now: datetime | None = None,
+) -> AppModeContext:
+    """Pure, headless mode router deciding between Live, Test, and per-visitor Demo Mode."""
+    cfg = auth_config if auth_config is not None else load_auth_config()
+
+    if not cfg.public_demo_enabled:
+        is_test_mode = bool(session_state.setdefault(TEST_MODE_STATE_KEY, False))
+        active_db_path = resolve_db_path(is_test_mode)
+        return AppModeContext(
+            public_demo_enabled=False,
+            is_demo_mode=False,
+            is_test_mode=is_test_mode,
+            active_db_path=active_db_path,
+            auth_config=cfg,
+        )
+
+    # Public Demo Mode enabled: fail-safe into Demo if LIVE_ACCESS_PIN_HASH is unset/invalid.
+    if not cfg.owner_unlock_configured:
+        session_state[OWNER_UNLOCKED_STATE_KEY] = False
+        is_unlocked = False
+    elif OWNER_UNLOCKED_STATE_KEY not in session_state:
+        # Fresh browser session/reload: verify signed cookie synchronously for zero Demo flash.
+        is_unlocked = verify_owner_token(cookie_token, cfg.pin_hash, now=now)
+        session_state[OWNER_UNLOCKED_STATE_KEY] = is_unlocked
+    else:
+        # Respect explicit in-session unlock/lock transitions (avoids stale-cookie re-unlock).
+        is_unlocked = bool(session_state[OWNER_UNLOCKED_STATE_KEY])
+
+    if not is_unlocked:
+        session_state[TEST_MODE_STATE_KEY] = False
+        demo_db_path = provision_demo_sandbox(
+            session_state,
+            demo_dir=demo_dir,
+            live_db_path=live_db_path,
+            session_count=session_count,
+            rng_seed=rng_seed,
+            now=now,
+        )
+        return AppModeContext(
+            public_demo_enabled=True,
+            is_demo_mode=True,
+            is_test_mode=False,
+            active_db_path=demo_db_path,
+            auth_config=cfg,
+        )
+
+    is_test_mode = bool(session_state.setdefault(TEST_MODE_STATE_KEY, False))
+    active_db_path = resolve_db_path(is_test_mode)
+    return AppModeContext(
+        public_demo_enabled=True,
+        is_demo_mode=False,
+        is_test_mode=is_test_mode,
+        active_db_path=active_db_path,
+        auth_config=cfg,
+    )
 
 
 def _apply_outdoor_mobile_styles() -> None:
@@ -34,16 +124,31 @@ def _apply_outdoor_mobile_styles() -> None:
     )
 
 
-def _get_active_environment() -> tuple[bool, object]:
-    """Return `(is_test_mode, active_db_path)` with Live mode as the startup default."""
-    is_test_mode = bool(st.session_state.setdefault(TEST_MODE_STATE_KEY, False))
-    active_db_path = resolve_db_path(is_test_mode)
-    return is_test_mode, active_db_path
+def _get_active_mode() -> AppModeContext:
+    """Resolve the active runtime mode using current session state and request cookies."""
+    auth_config = load_auth_config()
+    cookie_token = get_owner_cookie_token() if auth_config.public_demo_enabled else None
+    return resolve_app_mode(
+        st.session_state,
+        auth_config=auth_config,
+        cookie_token=cookie_token,
+    )
 
 
-def _render_test_mode_banner(is_test_mode: bool) -> None:
+def _render_demo_mode_banner(is_demo_mode: bool) -> None:
+    """Render a clean, non-intrusive Portfolio Demo banner for unauthenticated visitors."""
+    if is_demo_mode:
+        st.info(
+            "**Portfolio Demo Mode** — You're exploring a private, auto-seeded sandbox of the "
+            "Dad Fishing PWA. Try starting a session, logging a catch, switching swims, or "
+            "filtering stats in **Explore** — nothing you do affects other visitors or live data.",
+            icon="🎣",
+        )
+
+
+def _render_test_mode_banner(is_test_mode: bool, is_demo_mode: bool = False) -> None:
     """Render a persistent, high-contrast warning banner whenever Test mode is active."""
-    if is_test_mode:
+    if is_test_mode and not is_demo_mode:
         st.warning(
             "**TEST MODE ACTIVE** — You are using the isolated Test database (`data/fishing_test.db`). "
             "Changes here will not affect your Live database. Switch back in **Dev Tools**.",
@@ -67,25 +172,33 @@ def _render_display_unit_selector() -> str:
 
 
 def render_tracker_home() -> None:
-    is_test_mode, active_db_path = _get_active_environment()
+    mode = _get_active_mode()
     render_connection_banner()
-    _render_test_mode_banner(is_test_mode)
+    _render_demo_mode_banner(mode.is_demo_mode)
+    _render_test_mode_banner(mode.is_test_mode, is_demo_mode=mode.is_demo_mode)
     primary_unit = _render_display_unit_selector()
 
     tab_log, tab_sessions, tab_explore = st.tabs(["Log", "Sessions", "Explore"])
     with tab_log:
-        render_log_tab(primary_unit=primary_unit, db_path=active_db_path)
+        render_log_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
     with tab_sessions:
-        render_sessions_tab(primary_unit=primary_unit, db_path=active_db_path)
+        render_sessions_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
     with tab_explore:
-        render_analytics_tab(primary_unit=primary_unit, db_path=active_db_path)
+        render_analytics_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
 
 
 def render_dev_tools() -> None:
-    is_test_mode, active_db_path = _get_active_environment()
+    mode = _get_active_mode()
     render_connection_banner()
-    _render_test_mode_banner(is_test_mode)
-    render_dev_tools_page(db_path=active_db_path, is_test_mode=is_test_mode)
+    _render_demo_mode_banner(mode.is_demo_mode)
+    _render_test_mode_banner(mode.is_test_mode, is_demo_mode=mode.is_demo_mode)
+    render_dev_tools_page(
+        db_path=mode.active_db_path,
+        is_test_mode=mode.is_test_mode,
+        is_demo_mode=mode.is_demo_mode,
+        public_demo_enabled=mode.public_demo_enabled,
+        auth_config=mode.auth_config,
+    )
 
 
 def main() -> None:
@@ -95,9 +208,10 @@ def main() -> None:
         layout="centered",
         initial_sidebar_state="expanded",
     )
-    _, active_db_path = _get_active_environment()
-    init_db(active_db_path)
+    mode = _get_active_mode()
+    init_db(mode.active_db_path)
     inject_pwa_head()
+    flush_pending_owner_cookie()
     _apply_outdoor_mobile_styles()
 
     pages = [
