@@ -35,6 +35,8 @@ from src.ui.log_tab import (
     ADD_NEW_OPTION,
     build_optional_select_options,
     format_bait_rig_caption,
+    format_weather_caption,
+    resolve_environment_for_catch_edit,
     resolve_optional_select_value,
 )
 from src.utils.moon import format_moon_label
@@ -412,6 +414,12 @@ def _render_catch_editor(
                         None,
                     )
                     target_stint_id = matching_stint["id"] if matching_stint else catch.get("swim_stint_id")
+                    env_kwargs, env_notice = resolve_environment_for_catch_edit(
+                        lake_name=catch["lake_name"],
+                        old_caught_at=catch["caught_at"],
+                        new_caught_at=new_caught_at,
+                        db_path=db_path,
+                    )
                     outcome = update_catch(
                         catch_id=catch_id,
                         carp_type=carp_type,
@@ -425,7 +433,10 @@ def _render_catch_editor(
                         db_path=db_path,
                         bait=new_bait,
                         rig=new_rig,
+                        **env_kwargs,
                     )
+                    if env_notice:
+                        st.toast(env_notice)
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
                             "matched_stint": outcome["stint_mismatch"],
@@ -557,6 +568,7 @@ def render_sessions_tab(
         catch_time = datetime.fromisoformat(c["caught_at"]).strftime("%H:%M")
         moon_str = format_moon_label(c["moon_illumination_pct"], c["moon_phase"])
         tackle_str = format_bait_rig_caption(c.get("bait"), c.get("rig"))
+        weather_str = format_weather_caption(c)
         with st.container(border=True):
             c_left, c_right = st.columns([5, 1])
             with c_left:
@@ -572,6 +584,8 @@ def render_sessions_tab(
                     st.rerun()
 
             st.caption(f"Moon: {moon_str}")
+            if weather_str:
+                st.caption(weather_str)
             if tackle_str:
                 st.caption(tackle_str)
             if c.get("description"):

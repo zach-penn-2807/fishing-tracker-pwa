@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, time
 from pathlib import Path
+from typing import Any
 
 import streamlit as st
 
@@ -15,6 +16,7 @@ from src.database.db import (
     get_known_baits,
     get_known_lakes,
     get_known_rigs,
+    get_lake_location,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
@@ -36,6 +38,7 @@ from src.ui.formatting import (
     lb_oz_to_grams,
 )
 from src.utils.moon import calculate_moon_details, format_moon_label
+from src.utils.weather import CatchEnvironment, UrlOpener, enrich_catch_environment
 
 NONE_OPTION = "— None —"
 ADD_NEW_OPTION = "+ Add new..."
@@ -105,6 +108,103 @@ def format_bait_rig_caption(bait: str | None, rig: str | None) -> str | None:
     if rig and rig.strip():
         parts.append(f"Rig: {rig.strip()}")
     return " • ".join(parts) if parts else None
+
+
+def format_weather_caption(catch: dict[str, Any]) -> str | None:
+    """Build a compact catch-card weather caption, or None if no weather fields are saved."""
+    parts: list[str] = []
+    pressure = catch.get("air_pressure_hpa")
+    trend = catch.get("pressure_trend")
+    if pressure is not None:
+        pressure_str = f"{float(pressure):.1f} hPa"
+        if trend:
+            pressure_str = f"{pressure_str} ({trend})"
+        parts.append(pressure_str)
+
+    wind_dir = catch.get("wind_direction")
+    wind_speed = catch.get("wind_speed_mph")
+    if wind_dir and wind_speed is not None:
+        parts.append(f"Wind: {wind_dir} {float(wind_speed):.1f} mph")
+    elif wind_speed is not None:
+        parts.append(f"Wind: {float(wind_speed):.1f} mph")
+    elif wind_dir:
+        parts.append(f"Wind: {wind_dir}")
+
+    temp_c = catch.get("temperature_c")
+    if temp_c is not None:
+        parts.append(f"{float(temp_c):.1f}°C")
+
+    return " • ".join(parts) if parts else None
+
+
+def resolve_environment_for_new_catch(
+    lake_name: str,
+    caught_at: str,
+    *,
+    db_path: Path | str | None = None,
+    now: datetime | None = None,
+    opener: UrlOpener | None = None,
+) -> tuple[dict[str, Any], str | None]:
+    """Fetch non-blocking weather + moonrise/moonset kwargs for a newly logged catch."""
+    loc = get_lake_location(lake_name, db_path=db_path)
+    if loc is None:
+        return (
+            CatchEnvironment().to_db_kwargs(),
+            f"No coordinates saved for '{lake_name}' — add them in Conditions or Dev Tools to auto-fill weather.",
+        )
+
+    env = enrich_catch_environment(
+        caught_at,
+        float(loc["latitude"]),
+        float(loc["longitude"]),
+        now=now,
+        opener=opener,
+    )
+    notice = (
+        None
+        if env.weather_fetched
+        else "Weather offline or timed out — catch saved! Use Backfill in Dev Tools later."
+    )
+    return env.to_db_kwargs(), notice
+
+
+def resolve_environment_for_catch_edit(
+    lake_name: str,
+    old_caught_at: str,
+    new_caught_at: str,
+    *,
+    db_path: Path | str | None = None,
+    now: datetime | None = None,
+    opener: UrlOpener | None = None,
+) -> tuple[dict[str, Any], str | None]:
+    """Recalculate weather + moonrise/moonset only when caught_at changes.
+
+    Returns an empty dict when caught_at is unchanged so update_catch() preserves existing
+    automated fields via sentinel defaults. Clears stale weather to None if offline/unconfigured.
+    """
+    if new_caught_at == old_caught_at:
+        return {}, None
+
+    loc = get_lake_location(lake_name, db_path=db_path)
+    if loc is None:
+        return (
+            CatchEnvironment().to_db_kwargs(),
+            f"Catch time updated — cleared stale weather (no coordinates saved for '{lake_name}').",
+        )
+
+    env = enrich_catch_environment(
+        new_caught_at,
+        float(loc["latitude"]),
+        float(loc["longitude"]),
+        now=now,
+        opener=opener,
+    )
+    notice = (
+        None
+        if env.weather_fetched
+        else "Catch time updated offline — cleared stale weather (use Backfill in Dev Tools later)."
+    )
+    return env.to_db_kwargs(), notice
 
 
 def _render_optional_tackle_picker(
@@ -425,6 +525,12 @@ def _render_log_catch_editor(
                         None,
                     )
                     target_stint_id = matching_stint["id"] if matching_stint else catch.get("swim_stint_id")
+                    env_kwargs, env_notice = resolve_environment_for_catch_edit(
+                        lake_name=catch["lake_name"],
+                        old_caught_at=catch["caught_at"],
+                        new_caught_at=new_caught_at,
+                        db_path=db_path,
+                    )
                     outcome = update_catch(
                         catch_id=catch_id,
                         carp_type=carp_type,
@@ -438,7 +544,10 @@ def _render_log_catch_editor(
                         db_path=db_path,
                         bait=new_bait,
                         rig=new_rig,
+                        **env_kwargs,
                     )
+                    if env_notice:
+                        st.toast(env_notice)
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
                             "matched_stint": outcome["stint_mismatch"],
@@ -744,6 +853,11 @@ def render_log_tab(
             else None
         )
 
+        env_kwargs, env_notice = resolve_environment_for_new_catch(
+            lake_name=lake_name,
+            caught_at=caught_at_iso,
+            db_path=db_path,
+        )
         payload = {
             "session_id": session_id,
             "lake_name": lake_name,
@@ -759,6 +873,7 @@ def render_log_tab(
             "notes": notes,
             "bait": selected_bait,
             "rig": selected_rig,
+            **env_kwargs,
         }
 
         if stint_for_time and stint_for_time["swim_name"] != selected_swim:
@@ -772,6 +887,8 @@ def render_log_tab(
 
         log_catch(**payload, db_path=db_path)
         st.toast(f"Logged {carp_type} carp on {rod} rod!")
+        if env_notice:
+            st.toast(env_notice)
         st.rerun()
 
     # --- 5. RECENT CATCHES IN ACTIVE SESSION ---
@@ -783,6 +900,7 @@ def render_log_tab(
             catch_time = datetime.fromisoformat(c["caught_at"]).strftime("%H:%M")
             moon_str = format_moon_label(c["moon_illumination_pct"], c["moon_phase"])
             tackle_str = format_bait_rig_caption(c.get("bait"), c.get("rig"))
+            weather_str = format_weather_caption(c)
             with st.container(border=True):
                 c_left, c_right = st.columns([5, 1])
                 with c_left:
@@ -797,6 +915,8 @@ def render_log_tab(
                         )
                         st.rerun()
                 st.caption(f"Moon: {moon_str}")
+                if weather_str:
+                    st.caption(weather_str)
                 if tackle_str:
                     st.caption(tackle_str)
                 if c.get("description"):
