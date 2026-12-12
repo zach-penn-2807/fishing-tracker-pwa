@@ -5,13 +5,20 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+from src.database.db import (
+    get_all_lake_locations,
+    get_catches_missing_environment,
+    update_catch,
+)
 from src.utils.moon import calculate_moonrise_moonset
 
 DEFAULT_TIMEOUT_SECONDS = 3.0
@@ -23,8 +30,16 @@ FORECAST_CUTOFF_DAYS = 5
 PRESSURE_TREND_THRESHOLD_HPA = 1.0
 CONDITIONS_CACHE_TTL_SECONDS = 900.0
 COORD_PRECISION_DECIMALS = 2
+DEFAULT_BACKFILL_BATCH_DAYS = 30
 
 CARDINAL_DIRECTIONS: tuple[str, ...] = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+_WEATHER_FIELDS: tuple[str, ...] = (
+    "air_pressure_hpa",
+    "pressure_trend",
+    "wind_direction",
+    "wind_speed_mph",
+    "temperature_c",
+)
 _HOURLY_VARS = "temperature_2m,pressure_msl,wind_speed_10m,wind_direction_10m"
 _UK_OUTCODE_RE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?$")
 _UK_FULL_POSTCODE_RE = re.compile(r"^[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2}$")
@@ -61,6 +76,19 @@ class CatchEnvironment:
             "moonrise_at": self.moonrise_at,
             "moonset_at": self.moonset_at,
         }
+
+
+@dataclass(frozen=True)
+class BackfillReport:
+    """Summary of a batched Dev Tools weather and moonrise/moonset backfill run."""
+
+    total_candidates: int = 0
+    weather_updated: int = 0
+    moon_updated: int = 0
+    failed_weather: int = 0
+    skipped_no_location: int = 0
+    unconfigured_lakes: tuple[str, ...] = ()
+    api_calls: int = 0
 
 
 def clear_weather_cache() -> None:
@@ -228,7 +256,6 @@ def extract_weather_snapshot(
         return None
 
     target_utc = _to_utc_datetime(target_dt)
-    # Round to nearest hour for accuracy; fall back to floored hour if right on a boundary.
     rounded_utc = (target_utc + timedelta(minutes=30)).replace(minute=0, second=0, microsecond=0)
     floored_utc = target_utc.replace(minute=0, second=0, microsecond=0)
 
@@ -437,4 +464,180 @@ def enrich_catch_environment(
         moonset_at=lunar["moonset_at"],
         weather_fetched=True,
         moon_fetched=True,
+    )
+
+
+def _has_missing_weather(catch: dict[str, Any]) -> bool:
+    return any(catch.get(field) is None for field in _WEATHER_FIELDS)
+
+
+def _has_missing_lunar(catch: dict[str, Any]) -> bool:
+    return catch.get("moonrise_at") is None and catch.get("moonset_at") is None
+
+
+def _cluster_by_date_span(
+    items: list[tuple[datetime, dict[str, Any]]],
+    max_span_days: int,
+) -> list[list[tuple[datetime, dict[str, Any]]]]:
+    """Split chronologically sorted (dt, catch) pairs into date clusters <= max_span_days wide."""
+    if not items:
+        return []
+    clusters: list[list[tuple[datetime, dict[str, Any]]]] = [[items[0]]]
+    cluster_start_date = items[0][0].date()
+    for item in items[1:]:
+        if (item[0].date() - cluster_start_date).days <= max_span_days:
+            clusters[-1].append(item)
+        else:
+            clusters.append([item])
+            cluster_start_date = item[0].date()
+    return clusters
+
+
+def backfill_missing_environment(
+    db_path: Path | str | None = None,
+    *,
+    now: datetime | None = None,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    opener: UrlOpener | None = None,
+    max_batch_span_days: int = DEFAULT_BACKFILL_BATCH_DAYS,
+) -> BackfillReport:
+    """Batch-enrich catches missing weather or moonrise/moonset using saved lake_locations."""
+    candidates = get_catches_missing_environment(db_path=db_path)
+    if not candidates:
+        return BackfillReport()
+
+    locations_by_key = {
+        loc["lake"].strip().casefold(): loc
+        for loc in get_all_lake_locations(db_path=db_path)
+    }
+
+    skipped_no_location = 0
+    unconfigured: dict[str, str] = {}
+    moon_only: list[tuple[dict[str, Any], dict[str, Any]]] = []
+    weather_groups: dict[tuple[str, str], list[tuple[datetime, dict[str, Any]]]] = defaultdict(list)
+
+    for catch in candidates:
+        lake_name = str(catch["lake_name"]).strip()
+        lake_key = lake_name.casefold()
+        loc = locations_by_key.get(lake_key)
+        if loc is None:
+            skipped_no_location += 1
+            unconfigured.setdefault(lake_key, lake_name)
+            continue
+
+        if _has_missing_weather(catch):
+            dt_utc = _to_utc_datetime(catch["caught_at"])
+            endpoint = select_open_meteo_endpoint(dt_utc, now=now)
+            weather_groups[(lake_key, endpoint)].append((dt_utc, catch))
+        elif _has_missing_lunar(catch):
+            moon_only.append((catch, loc))
+
+    weather_updated = 0
+    moon_updated = 0
+    failed_weather = 0
+    api_calls = 0
+
+    # 1. Lunar-only catches require zero HTTP calls.
+    for catch, loc in moon_only:
+        lunar = calculate_moonrise_moonset(
+            catch["caught_at"],
+            float(loc["latitude"]),
+            float(loc["longitude"]),
+        )
+        if lunar["moonrise_at"] is not None or lunar["moonset_at"] is not None:
+            update_catch(
+                catch_id=int(catch["id"]),
+                carp_type=str(catch["carp_type"]),
+                rod=str(catch["rod"]),
+                weight_grams=int(catch["weight_grams"]),
+                swim_name=str(catch["swim_name"]),
+                caught_at=str(catch["caught_at"]),
+                description=str(catch.get("description") or ""),
+                notes=str(catch.get("notes") or ""),
+                db_path=db_path,
+                moonrise_at=lunar["moonrise_at"],
+                moonset_at=lunar["moonset_at"],
+            )
+            moon_updated += 1
+
+    # 2. Batched weather (+ lunar) catches grouped by (lake, endpoint) and date span.
+    for (lake_key, endpoint), items in weather_groups.items():
+        loc = locations_by_key[lake_key]
+        lat = float(loc["latitude"])
+        lon = float(loc["longitude"])
+        items.sort(key=lambda pair: (pair[0], int(pair[1]["id"])))
+
+        for cluster in _cluster_by_date_span(items, max_batch_span_days):
+            start_date = (cluster[0][0] - timedelta(hours=6)).date().isoformat()
+            end_date = (cluster[-1][0] + timedelta(hours=1)).date().isoformat()
+            series = fetch_hourly_range(
+                lat,
+                lon,
+                start_date,
+                end_date,
+                endpoint=endpoint,
+                timeout=timeout,
+                opener=opener,
+            )
+            api_calls += 1
+
+            for _, catch in cluster:
+                snapshot = (
+                    extract_weather_snapshot(series, catch["caught_at"])
+                    if series
+                    else None
+                )
+                needs_moon = _has_missing_lunar(catch)
+                lunar = (
+                    calculate_moonrise_moonset(catch["caught_at"], lat, lon)
+                    if needs_moon
+                    else None
+                )
+
+                weather_kwargs: dict[str, Any] = {}
+                if snapshot is not None:
+                    weather_kwargs = {
+                        "air_pressure_hpa": snapshot["air_pressure_hpa"],
+                        "pressure_trend": snapshot["pressure_trend"],
+                        "wind_direction": snapshot["wind_direction"],
+                        "wind_speed_mph": snapshot["wind_speed_mph"],
+                        "temperature_c": snapshot["temperature_c"],
+                    }
+                    weather_updated += 1
+                else:
+                    failed_weather += 1
+
+                lunar_kwargs: dict[str, Any] = {}
+                if lunar is not None and (
+                    lunar["moonrise_at"] is not None or lunar["moonset_at"] is not None
+                ):
+                    lunar_kwargs = {
+                        "moonrise_at": lunar["moonrise_at"],
+                        "moonset_at": lunar["moonset_at"],
+                    }
+                    moon_updated += 1
+
+                if weather_kwargs or lunar_kwargs:
+                    update_catch(
+                        catch_id=int(catch["id"]),
+                        carp_type=str(catch["carp_type"]),
+                        rod=str(catch["rod"]),
+                        weight_grams=int(catch["weight_grams"]),
+                        swim_name=str(catch["swim_name"]),
+                        caught_at=str(catch["caught_at"]),
+                        description=str(catch.get("description") or ""),
+                        notes=str(catch.get("notes") or ""),
+                        db_path=db_path,
+                        **weather_kwargs,
+                        **lunar_kwargs,
+                    )
+
+    return BackfillReport(
+        total_candidates=len(candidates),
+        weather_updated=weather_updated,
+        moon_updated=moon_updated,
+        failed_weather=failed_weather,
+        skipped_no_location=skipped_no_location,
+        unconfigured_lakes=tuple(sorted(unconfigured.values(), key=str.casefold)),
+        api_calls=api_calls,
     )

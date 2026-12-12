@@ -935,6 +935,38 @@ def delete_lake_location(
             return int(cur.rowcount)
 
 
+def get_catches_missing_environment(
+    lake_name: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return catches missing any weather field or missing both moonrise_at and moonset_at."""
+    clauses = [
+        """(
+            air_pressure_hpa IS NULL
+            OR pressure_trend IS NULL
+            OR wind_direction IS NULL
+            OR wind_speed_mph IS NULL
+            OR temperature_c IS NULL
+            OR (moonrise_at IS NULL AND moonset_at IS NULL)
+        )"""
+    ]
+    params: list[Any] = []
+    if lake_name:
+        clauses.append("lake_name = ?")
+        params.append(lake_name.strip())
+
+    where_sql = " AND ".join(clauses)
+    sql = f"""
+        SELECT * FROM catches
+        WHERE {where_sql}
+        ORDER BY lake_name ASC, caught_at ASC, id ASC
+    """
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(sql, params).fetchall()
+        return [dict(r) for r in rows]
+
+
+
 def query_catches(
     session_id: int | None = None,
     lake_name: str | None = None,
