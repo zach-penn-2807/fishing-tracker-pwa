@@ -13,6 +13,7 @@ from src.database.demo_sandbox import provision_demo_sandbox
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, resolve_db_path
 from src.ui.analytics_tab import render_analytics_tab
 from src.ui.auth_cookie import flush_pending_owner_cookie, get_owner_cookie_token
+from src.ui.conditions_tab import render_conditions_tab
 from src.ui.dev_tools_page import (
     OWNER_UNLOCKED_STATE_KEY,
     TEST_MODE_STATE_KEY,
@@ -178,13 +179,17 @@ def render_tracker_home() -> None:
     _render_test_mode_banner(mode.is_test_mode, is_demo_mode=mode.is_demo_mode)
     primary_unit = _render_display_unit_selector()
 
-    tab_log, tab_sessions, tab_explore = st.tabs(["Log", "Sessions", "Explore"])
+    tab_log, tab_sessions, tab_explore, tab_conditions = st.tabs(
+        ["Log", "Sessions", "Explore", "Conditions"]
+    )
     with tab_log:
         render_log_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
     with tab_sessions:
         render_sessions_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
     with tab_explore:
         render_analytics_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
+    with tab_conditions:
+        render_conditions_tab(db_path=mode.active_db_path)
 
 
 def render_dev_tools() -> None:
