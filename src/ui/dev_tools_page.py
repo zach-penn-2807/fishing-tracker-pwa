@@ -13,9 +13,14 @@ from src.database.config import DEFAULT_ENV_FILE
 from src.database.connection import describe_storage_target
 from src.database.db import (
     clear_test_database,
+    delete_lake_location,
+    get_all_lake_locations,
     get_all_sessions,
+    get_catches_missing_environment,
+    get_known_lakes,
     init_db,
     query_catches,
+    upsert_lake_location,
 )
 from src.database.demo_sandbox import (
     clear_demo_sandbox,
@@ -46,6 +51,12 @@ from src.utils.notifications import (
     notify_owner_login_success,
 )
 from src.utils.seeder import seed_test_database
+from src.utils.weather import (
+    BackfillReport,
+    backfill_missing_environment,
+    lookup_uk_postcode,
+    round_privacy_coords,
+)
 
 TEST_MODE_STATE_KEY = "is_test_mode"
 OWNER_UNLOCKED_STATE_KEY = "is_owner_unlocked"
@@ -91,6 +102,68 @@ def can_switch_environment(is_demo_mode: bool) -> bool:
 def can_mutate_sandbox_data(is_test_mode: bool, is_demo_mode: bool = False) -> bool:
     """Return True only in Test or Demo mode; destructive seed/clear actions stay locked out of Live."""
     return bool(is_test_mode or is_demo_mode)
+
+
+def can_run_weather_backfill(is_demo_mode: bool) -> bool:
+    """Disable bulk Open-Meteo backfills in Public Demo Mode (demo data is pre-seeded)."""
+    return not is_demo_mode
+
+
+def save_lake_location_from_postcode(
+    lake_name: str,
+    postcode: str,
+    *,
+    db_path: Path | str | None = None,
+    opener: UrlOpener | None = None,
+) -> dict[str, Any]:
+    """Resolve a UK outward/full postcode to privacy-rounded coords and save to lake_locations."""
+    clean_lake = lake_name.strip()
+    if not clean_lake:
+        raise ValueError("Please enter a lake name.")
+    resolved = lookup_uk_postcode(postcode, opener=opener)
+    return upsert_lake_location(
+        clean_lake,
+        resolved["latitude"],
+        resolved["longitude"],
+        db_path=db_path,
+    )
+
+
+def save_lake_location_manual(
+    lake_name: str,
+    latitude: float,
+    longitude: float,
+    *,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Round manual coordinates to ~1.1 km swim-privacy precision and save to lake_locations."""
+    clean_lake = lake_name.strip()
+    if not clean_lake:
+        raise ValueError("Please enter a lake name.")
+    lat, lon = round_privacy_coords(latitude, longitude)
+    return upsert_lake_location(clean_lake, lat, lon, db_path=db_path)
+
+
+def format_backfill_summary(report: BackfillReport) -> str:
+    """Format a BackfillReport into a concise plain-English summary for the Dev Tools UI."""
+    if report.total_candidates == 0:
+        return "All catches already have weather and lunar data."
+
+    parts = [
+        f"Updated weather for {report.weather_updated} catch(es) "
+        f"and moonrise/moonset for {report.moon_updated} catch(es) "
+        f"({report.api_calls} API call(s))."
+    ]
+    if report.failed_weather:
+        parts.append(
+            f"{report.failed_weather} weather lookup(s) failed or timed out (retry when online)."
+        )
+    if report.skipped_no_location:
+        lakes_str = ", ".join(report.unconfigured_lakes)
+        parts.append(
+            f"Skipped {report.skipped_no_location} catch(es) with no saved lake coordinates ({lakes_str})."
+        )
+    return " ".join(parts)
 
 
 def format_storage_status(
@@ -347,6 +420,181 @@ def _render_transfer_section(
     )
 
 
+def _render_lakes_weather_section(
+    db_path: Path,
+    is_test_mode: bool,
+    is_demo_mode: bool = False,
+) -> None:
+    init_db(db_path)
+    st.subheader("Lake Locations (Swim-Privacy Safe)")
+    st.caption(
+        "Store one approximate postcode or coordinate pair per lake (rounded to ~1 km — "
+        "no swim GPS pins). Used for automatic weather, moonrise/moonset, and the Conditions tab."
+    )
+
+    saved_locations = get_all_lake_locations(db_path=db_path)
+    saved_keys = {loc["lake"].strip().casefold() for loc in saved_locations}
+    known_lakes = get_known_lakes(db_path=db_path)
+    unconfigured_lakes = [
+        lake for lake in known_lakes if lake.strip().casefold() not in saved_keys
+    ]
+
+    if unconfigured_lakes:
+        st.info(
+            "Lakes without coordinates yet: **" + ", ".join(unconfigured_lakes) + "**.",
+            icon="📍",
+        )
+
+    if saved_locations:
+        for loc in saved_locations:
+            lake_label = loc["lake"]
+            c_info, c_del = st.columns([5, 1])
+            with c_info:
+                st.markdown(
+                    f"**{lake_label}** — `{loc['latitude']:.2f}, {loc['longitude']:.2f}`"
+                )
+            with c_del:
+                if st.button(
+                    "Remove",
+                    key=f"dev_tools_del_loc_{lake_label}",
+                    use_container_width=True,
+                ):
+                    delete_lake_location(lake_label, db_path=db_path)
+                    st.session_state["dev_tools_weather_notice"] = (
+                        f"Removed coordinates for '{lake_label}'."
+                    )
+                    st.rerun()
+    else:
+        st.caption("No lake locations configured yet.")
+
+    st.divider()
+    st.subheader("Add or Update Lake Location")
+
+    lake_choices = list(dict.fromkeys(unconfigured_lakes + known_lakes + ["+ New Lake..."]))
+    selected_lake = st.selectbox(
+        "Lake",
+        options=lake_choices,
+        key="dev_tools_loc_lake_sel",
+    )
+    target_lake = (
+        st.text_input(
+            "Lake Name",
+            placeholder="e.g. Pit 2",
+            key="dev_tools_loc_lake_txt",
+        )
+        if selected_lake == "+ New Lake..."
+        else selected_lake
+    )
+
+    input_mode = st.radio(
+        "Coordinate Method",
+        options=["UK Postcode / Outward Code", "Manual Lat / Lon"],
+        horizontal=True,
+        key="dev_tools_loc_mode",
+    )
+
+    if input_mode == "UK Postcode / Outward Code":
+        postcode_val = st.text_input(
+            "UK Postcode or Outward Code",
+            placeholder="e.g. MK7 or MK7 6AA",
+            key="dev_tools_loc_postcode",
+        )
+        if st.button(
+            "Lookup & Save Lake Location",
+            type="primary",
+            use_container_width=True,
+            key="dev_tools_loc_save_postcode_btn",
+        ):
+            try:
+                saved = save_lake_location_from_postcode(
+                    target_lake,
+                    postcode_val,
+                    db_path=db_path,
+                )
+                st.session_state["dev_tools_weather_notice"] = (
+                    f"Saved '{saved['lake']}' at {saved['latitude']:.2f}, {saved['longitude']:.2f}."
+                )
+                st.rerun()
+            except (ValueError, RuntimeError) as err:
+                st.error(str(err))
+    else:
+        c_lat, c_lon = st.columns(2)
+        with c_lat:
+            lat_val = st.number_input(
+                "Approximate Latitude",
+                min_value=-90.0,
+                max_value=90.0,
+                value=52.04,
+                step=0.01,
+                format="%.2f",
+                key="dev_tools_loc_lat",
+            )
+        with c_lon:
+            lon_val = st.number_input(
+                "Approximate Longitude",
+                min_value=-180.0,
+                max_value=180.0,
+                value=-0.76,
+                step=0.01,
+                format="%.2f",
+                key="dev_tools_loc_lon",
+            )
+        if st.button(
+            "Save Lake Coordinates",
+            type="primary",
+            use_container_width=True,
+            key="dev_tools_loc_save_manual_btn",
+        ):
+            try:
+                saved = save_lake_location_manual(
+                    target_lake,
+                    float(lat_val),
+                    float(lon_val),
+                    db_path=db_path,
+                )
+                st.session_state["dev_tools_weather_notice"] = (
+                    f"Saved '{saved['lake']}' at {saved['latitude']:.2f}, {saved['longitude']:.2f}."
+                )
+                st.rerun()
+            except ValueError as err:
+                st.error(str(err))
+
+    st.divider()
+    st.subheader("Backfill Missing Weather & Moon")
+
+    missing_catches = get_catches_missing_environment(db_path=db_path)
+    st.metric("Catches Missing Weather / Moonrise", len(missing_catches))
+
+    if not can_run_weather_backfill(is_demo_mode):
+        st.caption(
+            "Bulk weather backfill is disabled in Public Demo Mode (demo catches are pre-seeded, "
+            "and newly logged catches fetch live weather automatically)."
+        )
+        st.button(
+            "Backfill Missing Weather & Moon",
+            disabled=True,
+            use_container_width=True,
+            key="dev_tools_backfill_weather_demo_locked",
+        )
+    else:
+        if st.button(
+            "Backfill Missing Weather & Moon",
+            type="primary",
+            disabled=len(missing_catches) == 0,
+            use_container_width=True,
+            key="dev_tools_backfill_weather_btn",
+            help="Fetches historical/recent Open-Meteo weather in batches and calculates moonrise/moonset.",
+        ):
+            with st.spinner("Backfilling weather and lunar data..."):
+                report = backfill_missing_environment(db_path=db_path)
+            st.session_state["dev_tools_weather_notice"] = format_backfill_summary(report)
+            st.rerun()
+
+    notice = st.session_state.pop("dev_tools_weather_notice", None)
+    if notice:
+        st.success(notice)
+
+
 def _render_owner_access_section(
     *,
     is_demo_mode: bool,
@@ -408,6 +656,7 @@ def _render_owner_access_section(
 DEV_TOOLS_SECTIONS: list[tuple[str, Callable[..., None]]] = [
     ("Environment & Test Data", _render_environment_section),
     ("Backup & Import/Export", _render_transfer_section),
+    ("Lakes & Weather", _render_lakes_weather_section),
 ]
 
 
