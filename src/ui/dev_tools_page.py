@@ -36,6 +36,7 @@ from src.database.env import (
     resolve_db_path,
 )
 from src.ui.auth_cookie import queue_clear_owner_cookie, queue_set_owner_cookie
+from src.ui.photo_ui import clear_photo_cache
 from src.ui.transfer_page import render_transfer_page
 from src.utils.auth import (
     AuthConfig,
@@ -43,6 +44,11 @@ from src.utils.auth import (
     attempt_owner_unlock,
     get_lockout_status,
     load_auth_config,
+)
+from src.utils.media import (
+    LOCAL_MEDIA_DIR,
+    clear_local_test_media,
+    describe_media_storage,
 )
 from src.utils.notifications import (
     NotificationConfig,
@@ -188,6 +194,29 @@ def format_storage_status(
     )
     return f"{storage.label} ({storage.target})"
 
+def format_media_storage_status(
+    db_path: Path | str,
+    *,
+    live_db_path: Path | str = LIVE_DB_PATH,
+    demo_dir: Path | str = DEMO_SESSIONS_DIR,
+    local_media_dir: Path | str = LOCAL_MEDIA_DIR,
+    environ: Mapping[str, str] | None = None,
+    env_file: Path | str | None = DEFAULT_ENV_FILE,
+    allow_dotenv: bool | None = None,
+    is_demo_mode: bool = False,
+) -> str:
+    """Return a safe, human-readable media storage label (never exposes secrets or R2 in Demo)."""
+    status = describe_media_storage(
+        db_path,
+        live_db_path=live_db_path,
+        demo_dir=demo_dir,
+        local_media_dir=local_media_dir,
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
+        is_demo_mode=is_demo_mode,
+    )
+    return f"{status.label} ({status.target})"
 
 def handle_owner_unlock_submit(
     candidate: str,
@@ -239,6 +268,7 @@ def handle_owner_lock(session_state: MutableMapping[str, Any]) -> None:
 
 def _render_demo_environment_section(db_path: Path) -> None:
     storage_status = format_storage_status(db_path, is_demo_mode=True)
+    media_status = format_media_storage_status(db_path, is_demo_mode=True)
 
     st.subheader("Database Environment")
     st.caption(
@@ -260,6 +290,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
         icon="🔒",
     )
     st.markdown(f"**Current Mode:** `Demo`  |  **Storage Backend:** `{storage_status}`")
+    st.markdown(f"**Media Storage:** `{media_status}`")
 
     st.divider()
     st.subheader("Demo Sandbox Controls")
@@ -287,6 +318,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
             help="Replaces your Demo sandbox with freshly randomised historical sessions.",
         ):
             report = reset_demo_sandbox(db_path=db_path, live_db_path=LIVE_DB_PATH)
+            clear_photo_cache()
             clear_environment_transient_state(st.session_state)
             st.session_state["dev_tools_last_notice"] = (
                 f"Seeded Demo sandbox with {report.sessions_inserted} randomised sessions "
@@ -303,6 +335,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
             help="Clears all sessions, swim stints, and catches from your Demo sandbox.",
         ):
             clear_demo_sandbox(db_path=db_path, live_db_path=LIVE_DB_PATH)
+            clear_photo_cache()
             clear_environment_transient_state(st.session_state)
             st.session_state["dev_tools_last_notice"] = "Demo sandbox cleared."
             st.rerun()
@@ -323,6 +356,7 @@ def _render_environment_section(
 
     env_label = get_environment_label(is_test_mode)
     storage_status = format_storage_status(db_path)
+    media_status = format_media_storage_status(db_path)
 
     st.subheader("Database Environment")
     st.caption(
@@ -348,6 +382,7 @@ def _render_environment_section(
         st.rerun()
 
     st.markdown(f"**Current Mode:** `{env_label}`  |  **Storage Backend:** `{storage_status}`")
+    st.markdown(f"**Media Storage:** `{media_status}`")
 
     st.divider()
     st.subheader("Test Data Controls")
@@ -382,6 +417,8 @@ def _render_environment_section(
             help="Replaces all Test database rows with freshly randomised historical sessions.",
         ):
             report = seed_test_database(db_path=TEST_DB_PATH, live_db_path=LIVE_DB_PATH)
+            clear_local_test_media()
+            clear_photo_cache()
             clear_environment_transient_state(st.session_state)
             st.session_state["dev_tools_last_notice"] = (
                 f"Seeded Test database with {report.sessions_inserted} randomised sessions "
@@ -398,6 +435,8 @@ def _render_environment_section(
             help="Deletes all sessions, swim stints, and catches from the Test database.",
         ):
             clear_test_database(db_path=TEST_DB_PATH, live_db_path=LIVE_DB_PATH)
+            clear_local_test_media()
+            clear_photo_cache()
             clear_environment_transient_state(st.session_state)
             st.session_state["dev_tools_last_notice"] = "Test database cleared."
             st.rerun()
@@ -405,7 +444,6 @@ def _render_environment_section(
     notice = st.session_state.pop("dev_tools_last_notice", None)
     if notice:
         st.success(notice)
-
 
 def _render_transfer_section(
     db_path: Path,
