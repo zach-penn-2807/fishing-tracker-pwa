@@ -771,6 +771,48 @@ def delete_catch(
                 raise LookupError(f"Catch {catch_id} not found.")
             return int(cur.rowcount)
 
+def get_photo_keys_for_session(
+    session_id: int,
+    db_path: Path | str | None = None,
+) -> list[str]:
+    """Return unique non-empty photo_key values attached to catches in a session."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT photo_key FROM catches
+            WHERE session_id = ? AND photo_key IS NOT NULL
+            ORDER BY id ASC
+            """,
+            (session_id,),
+        ).fetchall()
+    cleaned = [
+        key
+        for row in rows
+        if (key := _normalize_optional_text(row["photo_key"])) is not None
+    ]
+    return list(dict.fromkeys(cleaned))
+
+
+def get_photo_keys_for_stint(
+    stint_id: int,
+    db_path: Path | str | None = None,
+) -> list[str]:
+    """Return unique non-empty photo_key values attached to catches in a swim stint."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            """
+            SELECT photo_key FROM catches
+            WHERE swim_stint_id = ? AND photo_key IS NOT NULL
+            ORDER BY id ASC
+            """,
+            (stint_id,),
+        ).fetchall()
+    cleaned = [
+        key
+        for row in rows
+        if (key := _normalize_optional_text(row["photo_key"])) is not None
+    ]
+    return list(dict.fromkeys(cleaned))
 
 def get_all_sessions(db_path: Path | str | None = None) -> list[dict[str, Any]]:
     """Return all sessions newest first with catch counts and swims fished."""
