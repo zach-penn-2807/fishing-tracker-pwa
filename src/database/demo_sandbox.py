@@ -19,6 +19,7 @@ from src.database.env import (
     is_demo_db_path,
 )
 from src.database.transfer_db import ImportReport
+from src.utils.media import cleanup_demo_sandbox_media
 from src.utils.seeder import seed_test_database
 
 DEMO_DB_PREFIX = "demo_"
@@ -65,7 +66,7 @@ def touch_demo_sandbox(
 
 
 def _remove_sqlite_file_group(db_path: Path) -> bool:
-    """Delete a SQLite database file plus any WAL/SHM/journal sidecars and evict init cache."""
+    """Delete a SQLite database file, sidecars, sandbox media folder, and evict init cache."""
     removed_main = False
     try:
         db_path.unlink()
@@ -80,6 +81,7 @@ def _remove_sqlite_file_group(db_path: Path) -> bool:
         except FileNotFoundError:
             pass
 
+    cleanup_demo_sandbox_media(db_path, demo_dir=db_path.parent)
     evict_schema_init_cache(db_path)
     return removed_main
 
@@ -211,15 +213,17 @@ def reset_demo_sandbox(
     rng_seed: int | None = None,
     now: datetime | None = None,
 ) -> ImportReport:
-    """Replace a visitor's Demo sandbox with freshly randomised sample sessions."""
+    """Replace a visitor's Demo sandbox with freshly randomised sample sessions and clear photos."""
     assert_not_live_db(db_path, live_db_path=live_db_path)
+    target = Path(db_path)
+    cleanup_demo_sandbox_media(target, demo_dir=target.parent)
     report = seed_test_database(
-        db_path=db_path,
+        db_path=target,
         live_db_path=live_db_path,
         session_count=session_count,
         rng_seed=rng_seed,
     )
-    touch_demo_sandbox(db_path, now=now)
+    touch_demo_sandbox(target, now=now)
     return report
 
 
@@ -229,10 +233,12 @@ def clear_demo_sandbox(
     live_db_path: Path | str = LIVE_DB_PATH,
     now: datetime | None = None,
 ) -> None:
-    """Clear all rows inside a visitor's Demo sandbox without touching Live data."""
+    """Clear all rows and local photos inside a visitor's Demo sandbox without touching Live."""
     assert_not_live_db(db_path, live_db_path=live_db_path)
-    clear_test_database(db_path=db_path, live_db_path=live_db_path)
-    touch_demo_sandbox(db_path, now=now)
+    target = Path(db_path)
+    cleanup_demo_sandbox_media(target, demo_dir=target.parent)
+    clear_test_database(db_path=target, live_db_path=live_db_path)
+    touch_demo_sandbox(target, now=now)
 
 
 def release_demo_sandbox(
@@ -240,7 +246,7 @@ def release_demo_sandbox(
     *,
     demo_dir: Path | str = DEMO_SESSIONS_DIR,
 ) -> bool:
-    """Immediately delete this visitor's Demo sandbox file (e.g., when unlocking Live Mode)."""
+    """Immediately delete this visitor's Demo sandbox file and photos (e.g., unlocking Live)."""
     raw_path = session_state.pop(DEMO_DB_PATH_STATE_KEY, None)
     session_state.pop(DEMO_SESSION_ID_STATE_KEY, None)
     if not raw_path:
