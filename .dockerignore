@@ -17,12 +17,13 @@ wheels/
 .ruff_cache/
 tests/
 
-# Local SQLite databases & secrets
+# Local SQLite databases, media & secrets
 data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
 data/demo_sessions/
+data/media_local/
 .env
 .env.*
 cloudrun.env.yaml
