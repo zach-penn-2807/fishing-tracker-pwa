@@ -13,6 +13,8 @@ from src.database.db import (
     get_known_baits,
     get_known_lakes,
     get_known_rigs,
+    get_photo_keys_for_session,
+    get_photo_keys_for_stint,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
@@ -38,6 +40,12 @@ from src.ui.log_tab import (
     format_weather_caption,
     resolve_environment_for_catch_edit,
     resolve_optional_select_value,
+)
+from src.ui.photo_ui import (
+    cleanup_deleted_catch_photos,
+    render_catch_photo_card,
+    render_catch_photo_editor_controls,
+    resolve_photo_for_catch_edit,
 )
 from src.utils.moon import format_moon_label
 
@@ -164,7 +172,9 @@ def _render_session_editor(
                 f"Deleting this session will also remove **{stint_count}** swim stint(s) and **{catch_count}** catch(es)."
             )
             if st.button("Confirm Delete Session", type="primary", key=f"sess_confirm_del_{session_id}"):
+                photo_keys = get_photo_keys_for_session(session_id, db_path=db_path)
                 delete_session(session_id, db_path=db_path)
+                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
                 st.session_state.pop(f"editing_session_{session_id}", None)
                 st.session_state.pop(f"confirm_del_session_{session_id}", None)
                 st.rerun()
@@ -268,7 +278,9 @@ def _render_stint_editor(
                 )
 
             if st.button("Confirm Delete Stint", type="primary", key=f"stint_confirm_del_{stint_id}"):
+                photo_keys = get_photo_keys_for_stint(stint_id, db_path=db_path)
                 delete_swim_stint(stint_id, db_path=db_path)
+                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
                 st.session_state.pop(f"editing_stint_{stint_id}", None)
                 st.session_state.pop(f"confirm_del_stint_{stint_id}", None)
                 st.rerun()
@@ -400,6 +412,11 @@ def _render_catch_editor(
             value=catch.get("notes") or "",
             key=f"catch_edit_notes_{catch_id}",
         )
+        new_photo_bytes, remove_photo = render_catch_photo_editor_controls(
+            catch.get("photo_key"),
+            key_prefix=f"sess_ce_{catch_id}",
+            db_path=db_path,
+        )
 
         b_save, b_del, b_cancel = st.columns(3)
         with b_save:
@@ -420,6 +437,12 @@ def _render_catch_editor(
                         new_caught_at=new_caught_at,
                         db_path=db_path,
                     )
+                    photo_kwargs, obsolete_keys, photo_notice = resolve_photo_for_catch_edit(
+                        existing_photo_key=catch.get("photo_key"),
+                        new_raw_bytes=new_photo_bytes,
+                        remove_photo=remove_photo,
+                        db_path=db_path,
+                    )
                     outcome = update_catch(
                         catch_id=catch_id,
                         carp_type=carp_type,
@@ -434,9 +457,13 @@ def _render_catch_editor(
                         bait=new_bait,
                         rig=new_rig,
                         **env_kwargs,
+                        **photo_kwargs,
                     )
+                    cleanup_deleted_catch_photos(obsolete_keys, db_path=db_path)
                     if env_notice:
                         st.toast(env_notice)
+                    if photo_notice:
+                        st.toast(photo_notice)
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
                             "matched_stint": outcome["stint_mismatch"],
@@ -460,7 +487,9 @@ def _render_catch_editor(
         if st.session_state.get(f"confirm_del_catch_{catch_id}"):
             st.warning("Permanently remove this catch record?")
             if st.button("Confirm Delete Catch", type="primary", key=f"catch_confirm_del_{catch_id}"):
+                old_photo_key = catch.get("photo_key")
                 delete_catch(catch_id, db_path=db_path)
+                cleanup_deleted_catch_photos([old_photo_key], db_path=db_path)
                 st.session_state.pop(f"editing_catch_{catch_id}", None)
                 st.session_state.pop(f"confirm_del_catch_{catch_id}", None)
                 st.rerun()
@@ -592,6 +621,11 @@ def render_sessions_tab(
                 st.write(f"Fish: {c['description']}")
             if c.get("notes"):
                 st.caption(f"Notes: {c['notes']}")
+            render_catch_photo_card(
+                c.get("photo_key"),
+                db_path=db_path,
+                caption=f"{c['carp_type']} Carp • {format_weight(c['weight_grams'], primary_unit)}",
+            )
 
             if st.session_state.get(f"editing_catch_{catch_id}"):
                 _render_catch_editor(

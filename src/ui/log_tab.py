@@ -17,6 +17,8 @@ from src.database.db import (
     get_known_lakes,
     get_known_rigs,
     get_lake_location,
+    get_photo_keys_for_session,
+    get_photo_keys_for_stint,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
@@ -36,6 +38,15 @@ from src.ui.formatting import (
     grams_to_lb_oz,
     kg_to_grams,
     lb_oz_to_grams,
+)
+from src.ui.photo_ui import (
+    bump_new_catch_photo_nonce,
+    cleanup_deleted_catch_photos,
+    render_catch_photo_card,
+    render_catch_photo_editor_controls,
+    render_new_catch_photo_uploader,
+    resolve_photo_for_catch_edit,
+    upload_optional_catch_photo,
 )
 from src.utils.moon import calculate_moon_details, format_moon_label
 from src.utils.weather import CatchEnvironment, UrlOpener, enrich_catch_environment
@@ -310,7 +321,9 @@ def _render_active_session_editor(
                 f"Deleting this active session will also remove **{stint_count}** swim stint(s) and **{catch_count}** catch(es)."
             )
             if st.button("Confirm Delete Session", type="primary", key=f"log_sess_confirm_del_{session_id}"):
+                photo_keys = get_photo_keys_for_session(session_id, db_path=db_path)
                 delete_session(session_id, db_path=db_path)
+                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
                 st.session_state.pop(f"log_edit_sess_{session_id}", None)
                 st.session_state.pop(f"log_confirm_del_sess_{session_id}", None)
                 st.rerun()
@@ -392,7 +405,9 @@ def _render_active_stint_editor(
                     f"in this stint (no previous stint exists in this session)."
                 )
             if st.button("Confirm Delete Stint", type="primary", key=f"log_stint_confirm_del_{stint_id}"):
+                photo_keys = get_photo_keys_for_stint(stint_id, db_path=db_path)
                 delete_swim_stint(stint_id, db_path=db_path)
+                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
                 st.session_state.pop(f"log_edit_stint_{stint_id}", None)
                 st.session_state.pop(f"log_confirm_del_stint_{stint_id}", None)
                 st.rerun()
@@ -511,6 +526,11 @@ def _render_log_catch_editor(
 
         desc_val = st.text_input("Fish Description", value=catch.get("description") or "", key=f"log_ce_desc_{catch_id}")
         notes_val = st.text_input("Notes", value=catch.get("notes") or "", key=f"log_ce_notes_{catch_id}")
+        new_photo_bytes, remove_photo = render_catch_photo_editor_controls(
+            catch.get("photo_key"),
+            key_prefix=f"log_ce_{catch_id}",
+            db_path=db_path,
+        )
 
         b_save, b_del, b_close = st.columns(3)
         with b_save:
@@ -531,6 +551,12 @@ def _render_log_catch_editor(
                         new_caught_at=new_caught_at,
                         db_path=db_path,
                     )
+                    photo_kwargs, obsolete_keys, photo_notice = resolve_photo_for_catch_edit(
+                        existing_photo_key=catch.get("photo_key"),
+                        new_raw_bytes=new_photo_bytes,
+                        remove_photo=remove_photo,
+                        db_path=db_path,
+                    )
                     outcome = update_catch(
                         catch_id=catch_id,
                         carp_type=carp_type,
@@ -545,9 +571,13 @@ def _render_log_catch_editor(
                         bait=new_bait,
                         rig=new_rig,
                         **env_kwargs,
+                        **photo_kwargs,
                     )
+                    cleanup_deleted_catch_photos(obsolete_keys, db_path=db_path)
                     if env_notice:
                         st.toast(env_notice)
+                    if photo_notice:
+                        st.toast(photo_notice)
                     if outcome["stint_mismatch"]:
                         st.session_state[mismatch_key] = {
                             "matched_stint": outcome["stint_mismatch"],
@@ -571,7 +601,9 @@ def _render_log_catch_editor(
         if st.session_state.get(f"log_confirm_del_catch_{catch_id}"):
             st.warning("Permanently delete this catch?")
             if st.button("Confirm Delete Catch", type="primary", key=f"log_ce_confirm_del_{catch_id}"):
+                old_photo_key = catch.get("photo_key")
                 delete_catch(catch_id, db_path=db_path)
+                cleanup_deleted_catch_photos([old_photo_key], db_path=db_path)
                 st.session_state.pop(f"log_edit_catch_{catch_id}", None)
                 st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
                 st.rerun()
@@ -837,6 +869,7 @@ def render_log_tab(
         "Notes (optional)",
         placeholder="e.g. Over hemp & crushed boilies, tight to far margin...",
     )
+    new_photo_bytes = render_new_catch_photo_uploader(st.session_state)
 
     if st.button("LOG CATCH", type="primary", use_container_width=True):
         if not carp_type or not rod:
@@ -858,6 +891,13 @@ def render_log_tab(
             caught_at=caught_at_iso,
             db_path=db_path,
         )
+        photo_key, photo_notice = upload_optional_catch_photo(
+            new_photo_bytes,
+            db_path=db_path,
+        )
+        if new_photo_bytes:
+            bump_new_catch_photo_nonce(st.session_state)
+
         payload = {
             "session_id": session_id,
             "lake_name": lake_name,
@@ -873,6 +913,7 @@ def render_log_tab(
             "notes": notes,
             "bait": selected_bait,
             "rig": selected_rig,
+            "photo_key": photo_key,
             **env_kwargs,
         }
 
@@ -883,12 +924,16 @@ def render_log_tab(
                 "caught_at": caught_at_iso,
                 "payload": payload,
             }
+            if photo_notice:
+                st.toast(photo_notice)
             st.rerun()
 
         log_catch(**payload, db_path=db_path)
         st.toast(f"Logged {carp_type} carp on {rod} rod!")
         if env_notice:
             st.toast(env_notice)
+        if photo_notice:
+            st.toast(photo_notice)
         st.rerun()
 
     # --- 5. RECENT CATCHES IN ACTIVE SESSION ---
@@ -923,6 +968,11 @@ def render_log_tab(
                     st.write(f"Fish: {c['description']}")
                 if c.get("notes"):
                     st.caption(f"Notes: {c['notes']}")
+                render_catch_photo_card(
+                    c.get("photo_key"),
+                    db_path=db_path,
+                    caption=f"{c['carp_type']} Carp • {format_weight(c['weight_grams'], primary_unit)}",
+                )
 
                 if st.session_state.get(f"log_edit_catch_{catch_id}"):
                     _render_log_catch_editor(
