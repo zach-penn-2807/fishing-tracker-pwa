@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#B45309" />
+  <link rel="manifest" href="/app/static/manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/app/static/icon-180.png" />
+  <title>Offline Notebook — Dad's Catch Log</title>
+  <style>
+    :root {
+      --bg: #F7F9F8;
+      --card: #FFFFFF;
+      --surface: #E6EFEA;
+      --primary: #1B7F5C;
+      --primary-dark: #146347;
+      --offline-bg: #FEF3C7;
+      --offline-border: #D97706;
+      --offline-text: #92400E;
+      --danger: #B42318;
+      --text: #111A16;
+      --muted: #4B5B54;
+      --border: #D1DDD7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0 0 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.4;
+    }
+    .offline-banner {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: var(--offline-bg);
+      border-bottom: 2px solid var(--offline-border);
+      color: var(--offline-text);
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .offline-title { font-weight: 800; font-size: 14px; letter-spacing: 0.02em; }
+    .offline-sub { font-size: 12px; opacity: 0.9; }
+    .badge {
+      background: var(--offline-border);
+      color: #FFFFFF;
+      font-weight: 700;
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .container { max-width: 540px; margin: 0 auto; padding: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 3px rgba(17, 26, 22, 0.05);
+    }
+    .card h2 { margin: 0 0 10px; font-size: 17px; }
+    .online-bar {
+      display: none;
+      background: var(--surface);
+      border: 2px solid var(--primary);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      text-align: center;
+    }
+    .online-bar.visible { display: block; }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin: 10px 0 4px;
+      color: var(--text);
+    }
+    input, select, textarea {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 12px;
+      font-size: 16px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      background: #FFFFFF;
+      color: var(--text);
+    }
+    textarea { min-height: 70px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .seg-group { display: grid; gap: 8px; margin-top: 4px; }
+    .seg-2 { grid-template-columns: 1fr 1fr; }
+    .seg-3 { grid-template-columns: 1fr 1fr 1fr; }
+    .seg-btn {
+      min-height: 46px;
+      border: 1.5px solid var(--border);
+      border-radius: 10px;
+      background: #FFFFFF;
+      color: var(--text);
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #FFFFFF;
+    }
+    .btn {
+      width: 100%;
+      min-height: 50px;
+      border: none;
+      border-radius: 11px;
+      font-size: 16px;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 12px;
+    }
+    .btn-primary { background: var(--primary); color: #FFFFFF; }
+    .btn-primary:active { background: var(--primary-dark); }
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--primary-dark);
+      border: 1.5px solid var(--border);
+    }
+    .btn-danger {
+      background: #FDECEC;
+      color: var(--danger);
+      border: 1.5px solid #F5B8B4;
+    }
+    .btn-small { min-height: 36px; font-size: 13px; padding: 6px 10px; margin-top: 0; width: auto; }
+    .session-pill {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      font-size: 14px;
+    }
+    .muted { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+    .hidden { display: none !important; }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #111A16;
+      color: #FFFFFF;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 14px;
+      font-weight: 600;
+      z-index: 30;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+    .toast.show { opacity: 1; }
+    .queue-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .queue-item:last-child { border-bottom: none; }
+    .queue-meta { font-size: 12px; color: var(--muted); }
+    .inline-actions { display: flex; gap: 8px; margin-top: 8px; }
+    .inline-actions .btn { margin-top: 0; }
+  </style>
+</head>
+<body>
+  <header class="offline-banner">
+    <div>
+      <div class="offline-title">OFFLINE MODE — Bankside Notebook</div>
+      <div class="offline-sub">Saved locally on this phone. Auto-syncs when signal returns.</div>
+    </div>
+    <span id="pending-badge" class="badge">0 Pending</span>
+  </header>
+
+  <main class="container">
+    <section id="online-bar" class="online-bar">
+      <div style="font-weight:700;color:#146347;margin-bottom:8px;">Signal Detected — Ready to Auto-Sync</div>
+      <a href="/" style="text-decoration:none;">
+        <button type="button" class="btn btn-primary" style="margin-top:0;">Open Online App &amp; Sync</button>
+      </a>
+    </section>
+
+    <section id="start-session-card" class="card hidden">
+      <h2>Start Offline Session</h2>
+      <label for="start-lake-select">Lake</label>
+      <select id="start-lake-select"></select>
+      <input id="start-lake-custom" class="hidden" type="text" placeholder="Type new lake name" style="margin-top:8px;" />
+
+      <label for="start-swim-select">Starting Swim</label>
+      <select id="start-swim-select"></select>
+      <input id="start-swim-custom" class="hidden" type="text" placeholder="Type new swim name" style="margin-top:8px;" />
+
+      <label for="start-time-input">Start Time</label>
+      <input id="start-time-input" type="datetime-local" />
+
+      <label for="start-notes-input">Session Notes (optional)</label>
+      <input id="start-notes-input" type="text" placeholder="e.g. 48hr weekend session" />
+
+      <button id="start-session-btn" type="button" class="btn btn-primary">Start Session (Offline)</button>
+    </section>
+
+    <section id="active-session-card" class="card hidden">
+      <h2>Active Session</h2>
+      <div id="active-session-summary" class="session-pill"></div>
+      <div class="inline-actions">
+        <button id="toggle-switch-btn" type="button" class="btn btn-secondary">Switch Swim</button>
+        <button id="end-session-btn" type="button" class="btn btn-danger">End Session</button>
+      </div>
+      <div id="switch-swim-panel" class="hidden" style="margin-top:10px;padding-top:10px;border-top:1px solid var(--border);">
+        <label for="switch-swim-select">New Swim</label>
+        <select id="switch-swim-select"></select>
+        <input id="switch-swim-custom" class="hidden" type="text" placeholder="Type new swim name" style="margin-top:8px;" />
+        <label for="switch-time-input">Switch Time</label>
+        <input id="switch-time-input" type="datetime-local" />
+        <button id="confirm-switch-btn" type="button" class="btn btn-primary">Save Swim Switch (Offline)</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Log Catch (Offline)</h2>
+      <div id="fallback-location-fields" class="hidden">
+        <div class="row">
+          <div>
+            <label for="catch-lake-input">Lake</label>
+            <input id="catch-lake-input" type="text" placeholder="Lake name" />
+          </div>
+          <div>
+            <label for="catch-swim-input">Swim</label>
+            <input id="catch-swim-input" type="text" placeholder="Swim name" />
+          </div>
+        </div>
+      </div>
+
+      <label>Carp Type</label>
+      <div class="seg-group seg-2" id="carp-type-group">
+        <button type="button" class="seg-btn active" data-value="Mirror">Mirror</button>
+        <button type="button" class="seg-btn" data-value="Common">Common</button>
+      </div>
+
+      <label>Weight Units</label>
+      <div class="seg-group seg-2" id="unit-group">
+        <button type="button" class="seg-btn active" data-value="lb">UK lb / oz</button>
+        <button type="button" class="seg-btn" data-value="kg">Kilograms (kg)</button>
+      </div>
+
+      <div id="weight-lb-row" class="row">
+        <div>
+          <label for="weight-lb">Pounds (lb)</label>
+          <input id="weight-lb" type="number" inputmode="numeric" min="0" max="150" placeholder="e.g. 24" />
+        </div>
+        <div>
+          <label for="weight-oz">Ounces (oz)</label>
+          <input id="weight-oz" type="number" inputmode="numeric" min="0" max="15" value="0" />
+        </div>
+      </div>
+      <div id="weight-kg-row" class="hidden">
+        <label for="weight-kg">Weight (kg)</label>
+        <input id="weight-kg" type="number" inputmode="decimal" step="0.01" min="0.1" max="70" placeholder="e.g. 11.25" />
+      </div>
+
+      <label>Rod</label>
+      <div class="seg-group seg-3" id="rod-group">
+        <button type="button" class="seg-btn active" data-value="Left">Left</button>
+        <button type="button" class="seg-btn" data-value="Middle">Middle</button>
+        <button type="button" class="seg-btn" data-value="Right">Right</button>
+      </div>
+
+      <div class="row">
+        <div>
+          <label for="bait-select">Bait (optional)</label>
+          <select id="bait-select"></select>
+          <input id="bait-custom" class="hidden" type="text" placeholder="New bait" style="margin-top:6px;" />
+        </div>
+        <div>
+          <label for="rig-select">Rig (optional)</label>
+          <select id="rig-select"></select>
+          <input id="rig-custom" class="hidden" type="text" placeholder="New rig" style="margin-top:6px;" />
+        </div>
+      </div>
+
+      <label for="caught-at-input">Caught At</label>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <input id="caught-at-input" type="datetime-local" />
+        <button id="now-time-btn" type="button" class="btn btn-secondary btn-small">Now</button>
+      </div>
+
+      <label for="catch-notes-input">Notes (optional)</label>
+      <textarea id="catch-notes-input" placeholder="Spot details, hook hold, conditions..."></textarea>
+
+      <div class="muted">Photos stay safely in your iPhone Camera Roll — attach them via Inline Edit once back online.</div>
+      <button id="save-catch-btn" type="button" class="btn btn-primary">Save Catch to Offline Queue</button>
+    </section>
+
+    <section class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h2 style="margin:0;">Pending Sync Queue</h2>
+        <a href="/" style="font-size:13px;font-weight:700;color:var(--primary);">Return to App →</a>
+      </div>
+      <div id="queue-list" style="margin-top:10px;"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const QUEUE_KEY = "dad_fishing_offline_queue_v1";
+    const CONTEXT_KEY = "dad_fishing_offline_context_v1";
+    const ADD_NEW = "__ADD_NEW__";
+    const NONE_OPT = "__NONE__";
+    const GRAMS_PER_OUNCE = 28.349523125;
+
+    let selectedCarpType = "Mirror";
+    let selectedRod = "Left";
+    let selectedUnit = "lb";
+    let endSessionArmed = false;
+
+    function localIsoMinute(date = new Date()) {
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function makeEventId() {
+      if (window.crypto && typeof window.crypto.randomUUID === "function") {
+        return "off_" + window.crypto.randomUUID();
+      }
+      return "off_" + Date.now() + "_" + Math.random().toString(16).slice(2, 10);
+    }
+
+    function loadContext() {
+      try {
+        const raw = localStorage.getItem(CONTEXT_KEY);
+        const parsed = raw ? JSON.parse(raw) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+      } catch (_err) {
+        return {};
+      }
+    }
+
+    function loadQueue() {
+      try {
+        const raw = localStorage.getItem(QUEUE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_err) {
+        return [];
+      }
+    }
+
+    function saveQueue(items) {
+      localStorage.setItem(QUEUE_KEY, JSON.stringify(items));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 2200);
+    }
+
+    function deriveEffectiveSession(context, queue) {
+      let current = context.active_session ? { ...context.active_session } : null;
+      const ordered = [...queue].sort((a, b) => String(a.timestamp || "").localeCompare(String(b.timestamp || "")));
+      for (const ev of ordered) {
+        if (ev.type === "start_session") {
+          current = { lake_name: ev.lake_name, swim_name: ev.swim_name, start_time: ev.timestamp };
+        } else if (ev.type === "switch_swim") {
+          current = current
+            ? { ...current, swim_name: ev.swim_name }
+            : { lake_name: ev.lake_name || "", swim_name: ev.swim_name, start_time: ev.timestamp };
+        } else if (ev.type === "end_session") {
+          current = null;
+        }
+      }
+      return current;
+    }
+
+    function populateSelect(selectEl, items, { includeNone = false, selected = "" } = {}) {
+      const unique = Array.from(new Set(items.filter(Boolean)));
+      selectEl.innerHTML = "";
+      if (includeNone) {
+        const opt = document.createElement("option");
+        opt.value = NONE_OPT;
+        opt.textContent = "(None)";
+        selectEl.appendChild(opt);
+      }
+      for (const item of unique) {
+        const opt = document.createElement("option");
+        opt.value = item;
+        opt.textContent = item;
+        selectEl.appendChild(opt);
+      }
+      const addOpt = document.createElement("option");
+      addOpt.value = ADD_NEW;
+      addOpt.textContent = "+ Add new...";
+      selectEl.appendChild(addOpt);
+
+      if (selected && unique.includes(selected)) {
+        selectEl.value = selected;
+      } else if (includeNone) {
+        selectEl.value = NONE_OPT;
+      } else if (unique.length > 0) {
+        selectEl.value = unique[0];
+      } else {
+        selectEl.value = ADD_NEW;
+      }
+      selectEl.dispatchEvent(new Event("change"));
+    }
+
+    function bindAddNewToggle(selectEl, inputEl) {
+      selectEl.addEventListener("change", () => {
+        const showCustom = selectEl.value === ADD_NEW;
+        inputEl.classList.toggle("hidden", !showCustom);
+        if (showCustom) inputEl.focus();
+      });
+    }
+
+    function resolveSelectValue(selectEl, inputEl) {
+      if (selectEl.value === NONE_OPT) return null;
+      if (selectEl.value === ADD_NEW) return inputEl.value.trim() || null;
+      return selectEl.value.trim() || null;
+    }
+
+    function formatGrams(grams) {
+      if (selectedUnit === "kg") return `${(grams / 1000).toFixed(2)} kg`;
+      const totalOz = Math.round(grams / GRAMS_PER_OUNCE);
+      const lb = Math.floor(totalOz / 16);
+      const oz = totalOz % 16;
+      return `${lb}lb ${oz}oz`;
+    }
+
+    function setUnit(unit) {
+      selectedUnit = unit === "kg" ? "kg" : "lb";
+      document.querySelectorAll("#unit-group .seg-btn").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.value === selectedUnit);
+      });
+      document.getElementById("weight-lb-row").classList.toggle("hidden", selectedUnit !== "lb");
+      document.getElementById("weight-kg-row").classList.toggle("hidden", selectedUnit !== "kg");
+      renderQueue();
+    }
+
+    function computeWeightGrams() {
+      if (selectedUnit === "kg") {
+        const kg = parseFloat(document.getElementById("weight-kg").value);
+        if (!Number.isFinite(kg) || kg <= 0) return 0;
+        return Math.round(kg * 1000);
+      }
+      const lb = parseInt(document.getElementById("weight-lb").value || "0", 10);
+      const oz = parseInt(document.getElementById("weight-oz").value || "0", 10);
+      if (lb < 0 || oz < 0 || oz > 15) return 0;
+      const totalOz = lb * 16 + oz;
+      return totalOz > 0 ? Math.round(totalOz * GRAMS_PER_OUNCE) : 0;
+    }
+
+    function refreshAll() {
+      const ctx = loadContext();
+      const queue = loadQueue();
+      const effective = deriveEffectiveSession(ctx, queue);
+
+      document.getElementById("pending-badge").textContent = `${queue.length} Pending`;
+
+      const startCard = document.getElementById("start-session-card");
+      const activeCard = document.getElementById("active-session-card");
+      const fallbackLoc = document.getElementById("fallback-location-fields");
+
+      const knownLakes = [...(ctx.known_lakes || [])];
+      const swimsByLake = ctx.known_swims_by_lake || {};
+      const allSwims = [...(ctx.all_swims || [])];
+      const knownBaits = [...(ctx.known_baits || [])];
+      const knownRigs = [...(ctx.known_rigs || [])];
+
+      for (const ev of queue) {
+        if (ev.lake_name) knownLakes.push(ev.lake_name);
+        if (ev.swim_name) allSwims.push(ev.swim_name);
+        if (ev.bait) knownBaits.push(ev.bait);
+        if (ev.rig) knownRigs.push(ev.rig);
+      }
+
+      if (effective && effective.lake_name) {
+        startCard.classList.add("hidden");
+        activeCard.classList.remove("hidden");
+        fallbackLoc.classList.add("hidden");
+        document.getElementById("active-session-summary").innerHTML =
+          `<strong>${effective.lake_name}</strong> — Swim: <strong>${effective.swim_name || "Unknown"}</strong>`;
+        const lakeSwims = swimsByLake[effective.lake_name] || allSwims;
+        populateSelect(document.getElementById("switch-swim-select"), lakeSwims);
+      } else {
+        startCard.classList.remove("hidden");
+        activeCard.classList.add("hidden");
+        fallbackLoc.classList.remove("hidden");
+        populateSelect(document.getElementById("start-lake-select"), knownLakes);
+        populateSelect(document.getElementById("start-swim-select"), allSwims);
+      }
+
+      populateSelect(document.getElementById("bait-select"), knownBaits, { includeNone: true });
+      populateSelect(document.getElementById("rig-select"), knownRigs, { includeNone: true });
+      renderQueue();
+    }
+
+    function renderQueue() {
+      const queue = loadQueue();
+      const list = document.getElementById("queue-list");
+      document.getElementById("pending-badge").textContent = `${queue.length} Pending`;
+
+      if (queue.length === 0) {
+        list.innerHTML = `<div class="muted">No offline entries queued yet.</div>`;
+        return;
+      }
+
+      list.innerHTML = "";
+      queue.forEach((ev) => {
+        const row = document.createElement("div");
+        row.className = "queue-item";
+
+        let title = ev.type;
+        if (ev.type === "catch") {
+          title = `${ev.carp_type} • ${formatGrams(ev.weight_grams)} • ${ev.rod} rod`;
+        } else if (ev.type === "start_session") {
+          title = `Start: ${ev.lake_name} (${ev.swim_name})`;
+        } else if (ev.type === "switch_swim") {
+          title = `Switch Swim → ${ev.swim_name}`;
+        } else if (ev.type === "end_session") {
+          title = "End Session";
+        }
+
+        const extra = [ev.swim_name, ev.bait, ev.rig].filter(Boolean).join(" • ");
+        const left = document.createElement("div");
+        left.innerHTML = `<strong>${title}</strong><div class="queue-meta">${ev.timestamp}${extra ? " — " + extra : ""}</div>`;
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "btn btn-danger btn-small";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", () => {
+          const updated = loadQueue().filter((item) => item.event_id !== ev.event_id);
+          saveQueue(updated);
+          showToast("Removed from offline queue");
+          refreshAll();
+        });
+
+        row.appendChild(left);
+        row.appendChild(delBtn);
+        list.appendChild(row);
+      });
+    }
+
+    function updateConnectivityUi() {
+      document.getElementById("online-bar").classList.toggle("visible", navigator.onLine);
+    }
+
+    // Bind segmented buttons
+    document.querySelectorAll("#carp-type-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedCarpType = btn.dataset.value;
+        document.querySelectorAll("#carp-type-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+    document.querySelectorAll("#rod-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedRod = btn.dataset.value;
+        document.querySelectorAll("#rod-group .seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      });
+    });
+    document.querySelectorAll("#unit-group .seg-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setUnit(btn.dataset.value));
+    });
+
+    bindAddNewToggle(document.getElementById("start-lake-select"), document.getElementById("start-lake-custom"));
+    bindAddNewToggle(document.getElementById("start-swim-select"), document.getElementById("start-swim-custom"));
+    bindAddNewToggle(document.getElementById("switch-swim-select"), document.getElementById("switch-swim-custom"));
+    bindAddNewToggle(document.getElementById("bait-select"), document.getElementById("bait-custom"));
+    bindAddNewToggle(document.getElementById("rig-select"), document.getElementById("rig-custom"));
+
+    document.getElementById("now-time-btn").addEventListener("click", () => {
+      document.getElementById("caught-at-input").value = localIsoMinute();
+    });
+
+    document.getElementById("toggle-switch-btn").addEventListener("click", () => {
+      const panel = document.getElementById("switch-swim-panel");
+      panel.classList.toggle("hidden");
+      document.getElementById("switch-time-input").value = localIsoMinute();
+    });
+
+    document.getElementById("start-session-btn").addEventListener("click", () => {
+      const lake = resolveSelectValue(document.getElementById("start-lake-select"), document.getElementById("start-lake-custom"));
+      const swim = resolveSelectValue(document.getElementById("start-swim-select"), document.getElementById("start-swim-custom"));
+      const ts = document.getElementById("start-time-input").value || localIsoMinute();
+      if (!lake || !swim) return showToast("Please enter both Lake and Starting Swim.");
+
+      const queue = loadQueue();
+      queue.push({
+        event_id: makeEventId(),
+        type: "start_session",
+        timestamp: ts,
+        lake_name: lake,
+        swim_name: swim,
+        notes: document.getElementById("start-notes-input").value.trim(),
+      });
+      saveQueue(queue);
+      document.getElementById("start-notes-input").value = "";
+      showToast("Session started offline!");
+      refreshAll();
+    });
+
+    document.getElementById("confirm-switch-btn").addEventListener("click", () => {
+      const ctx = loadContext();
+      const queue = loadQueue();
+      const effective = deriveEffectiveSession(ctx, queue);
+      const swim = resolveSelectValue(document.getElementById("switch-swim-select"), document.getElementById("switch-swim-custom"));
+      const ts = document.getElementById("switch-time-input").value || localIsoMinute();
+      if (!swim) return showToast("Please choose or type a swim name.");
+
+      queue.push({
+        event_id: makeEventId(),
+        type: "switch_swim",
+        timestamp: ts,
+        lake_name: effective ? effective.lake_name : "",
+        swim_name: swim,
+      });
+      saveQueue(queue);
+      document.getElementById("switch-swim-panel").classList.add("hidden");
+      showToast(`Switched to ${swim} (offline)`);
+      refreshAll();
+    });
+
+    document.getElementById("end-session-btn").addEventListener("click", () => {
+      const btn = document.getElementById("end-session-btn");
+      if (!endSessionArmed) {
+        endSessionArmed = true;
+        btn.textContent = "Confirm End Session";
+        setTimeout(() => { endSessionArmed = false; btn.textContent = "End Session"; }, 4000);
+        return;
+      }
+      endSessionArmed = false;
+      btn.textContent = "End Session";
+      const queue = loadQueue();
+      queue.push({ event_id: makeEventId(), type: "end_session", timestamp: localIsoMinute() });
+      saveQueue(queue);
+      showToast("Session ended (offline)");
+      refreshAll();
+    });
+
+    document.getElementById("save-catch-btn").addEventListener("click", () => {
+      const ctx = loadContext();
+      const queue = loadQueue();
+      const effective = deriveEffectiveSession(ctx, queue);
+      const weightGrams = computeWeightGrams();
+      if (weightGrams <= 0) return showToast("Enter a valid fish weight above zero.");
+
+      const lakeName = effective ? effective.lake_name : document.getElementById("catch-lake-input").value.trim();
+      const swimName = effective ? effective.swim_name : document.getElementById("catch-swim-input").value.trim();
+      if (!lakeName) return showToast("Start a session or enter a Lake name first.");
+
+      const caughtAt = document.getElementById("caught-at-input").value || localIsoMinute();
+      const bait = resolveSelectValue(document.getElementById("bait-select"), document.getElementById("bait-custom"));
+      const rig = resolveSelectValue(document.getElementById("rig-select"), document.getElementById("rig-custom"));
+      const notes = document.getElementById("catch-notes-input").value.trim();
+
+      queue.push({
+        event_id: makeEventId(),
+        type: "catch",
+        timestamp: caughtAt,
+        caught_at: caughtAt,
+        lake_name: lakeName,
+        swim_name: swimName || "Unknown Swim",
+        carp_type: selectedCarpType,
+        weight_grams: weightGrams,
+        rod: selectedRod,
+        bait: bait,
+        rig: rig,
+        notes: notes,
+      });
+      saveQueue(queue);
+
+      document.getElementById("weight-lb").value = "";
+      document.getElementById("weight-oz").value = "0";
+      document.getElementById("weight-kg").value = "";
+      document.getElementById("catch-notes-input").value = "";
+      document.getElementById("caught-at-input").value = localIsoMinute();
+      showToast("Catch saved to offline queue!");
+      refreshAll();
+    });
+
+    // Initial boot
+    document.getElementById("start-time-input").value = localIsoMinute();
+    document.getElementById("caught-at-input").value = localIsoMinute();
+    const initialCtx = loadContext();
+    setUnit(initialCtx.primary_unit || "lb");
+    refreshAll();
+    updateConnectivityUi();
+    window.addEventListener("online", updateConnectivityUi);
+    window.addEventListener("offline", updateConnectivityUi);
+  </script>
+</body>
+</html>
