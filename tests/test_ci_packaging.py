@@ -69,23 +69,46 @@ def test_dockerignore_excludes_sensitive_and_local_artifacts() -> None:
     assert not missing, f".dockerignore is missing required entries: {sorted(missing)}"
 
 
-def test_dockerfile_pins_python_313_uv_port_8080_and_healthcheck() -> None:
+def test_dockerfile_pins_python_313_uv_nginx_port_8080_and_healthcheck() -> None:
     dockerfile_path = REPO_ROOT / "Dockerfile"
     assert dockerfile_path.exists(), "Dockerfile must exist at repository root"
 
     content = dockerfile_path.read_text(encoding="utf-8")
 
     assert "python3.13" in content, "Dockerfile must be pinned to Python 3.13"
+    assert "nginx-light" in content, "Dockerfile must install nginx-light for root /sw.js serving"
     assert "uv.lock" in content, "Dockerfile must copy uv.lock"
     assert "uv sync --frozen --no-dev" in content, (
         "Dockerfile must install frozen production-only dependencies via uv"
     )
+    assert "docker/nginx.conf" in content
+    assert "docker/start.sh" in content
     assert "EXPOSE 8080" in content, "Dockerfile must expose port 8080 for Cloud Run"
     assert "HEALTHCHECK" in content and "/_stcore/health" in content, (
         "Dockerfile must include a HEALTHCHECK against Streamlit's /_stcore/health endpoint"
     )
-    assert "--server.port=8080" in content
-    assert "--server.address=0.0.0.0" in content
+
+
+def test_nginx_proxy_serves_root_sw_and_forwards_streamlit_websockets() -> None:
+    nginx_conf_path = REPO_ROOT / "docker" / "nginx.conf"
+    start_sh_path = REPO_ROOT / "docker" / "start.sh"
+    assert nginx_conf_path.exists(), "docker/nginx.conf must exist"
+    assert start_sh_path.exists(), "docker/start.sh must exist"
+
+    nginx_conf = nginx_conf_path.read_text(encoding="utf-8")
+    assert "listen 8080;" in nginx_conf
+    assert "client_max_body_size 15M;" in nginx_conf
+    assert "location = /sw.js" in nginx_conf
+    assert "alias /app/static/sw.js;" in nginx_conf
+    assert 'Service-Worker-Allowed "/"' in nginx_conf
+    assert "location /_stcore/stream" in nginx_conf
+    assert "http://127.0.0.1:8501" in nginx_conf
+    assert 'proxy_set_header Connection "upgrade";' in nginx_conf
+
+    start_sh = start_sh_path.read_text(encoding="utf-8")
+    assert "--server.port=8501" in start_sh
+    assert "--server.address=127.0.0.1" in start_sh
+    assert "nginx" in start_sh
 
 
 def test_github_actions_ci_workflow_runs_uv_ruff_and_pytest() -> None:
