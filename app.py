@@ -26,6 +26,11 @@ from src.ui.formatting import (
     normalize_weight_unit,
 )
 from src.ui.log_tab import render_log_tab
+from src.ui.offline_bridge import (
+    mirror_offline_context,
+    render_offline_sync_banner,
+    run_offline_auto_sync,
+)
 from src.ui.pwa_helper import inject_pwa_head, render_connection_banner
 from src.ui.sessions_tab import render_sessions_tab
 from src.utils.auth import AuthConfig, load_auth_config, verify_owner_token
@@ -174,9 +179,11 @@ def _render_display_unit_selector() -> str:
 
 def render_tracker_home() -> None:
     mode = _get_active_mode()
-    render_connection_banner()
+    render_connection_banner(allow_offline_notebook=not mode.is_demo_mode)
     _render_demo_mode_banner(mode.is_demo_mode)
     _render_test_mode_banner(mode.is_test_mode, is_demo_mode=mode.is_demo_mode)
+    if not mode.is_demo_mode:
+        render_offline_sync_banner()
     primary_unit = _render_display_unit_selector()
 
     tab_log, tab_sessions, tab_explore, tab_conditions = st.tabs(
@@ -191,12 +198,20 @@ def render_tracker_home() -> None:
     with tab_conditions:
         render_conditions_tab(db_path=mode.active_db_path)
 
+    mirror_offline_context(
+        db_path=mode.active_db_path,
+        primary_unit=primary_unit,
+        is_demo_mode=mode.is_demo_mode,
+    )
+
 
 def render_dev_tools() -> None:
     mode = _get_active_mode()
-    render_connection_banner()
+    render_connection_banner(allow_offline_notebook=not mode.is_demo_mode)
     _render_demo_mode_banner(mode.is_demo_mode)
     _render_test_mode_banner(mode.is_test_mode, is_demo_mode=mode.is_demo_mode)
+    if not mode.is_demo_mode:
+        render_offline_sync_banner()
     render_dev_tools_page(
         db_path=mode.active_db_path,
         is_test_mode=mode.is_test_mode,
@@ -215,8 +230,12 @@ def main() -> None:
     )
     mode = _get_active_mode()
     init_db(mode.active_db_path)
-    inject_pwa_head()
+    inject_pwa_head(enable_service_worker=not mode.is_demo_mode)
     flush_pending_owner_cookie()
+    run_offline_auto_sync(
+        db_path=mode.active_db_path,
+        is_demo_mode=mode.is_demo_mode,
+    )
     _apply_outdoor_mobile_styles()
 
     pages = [

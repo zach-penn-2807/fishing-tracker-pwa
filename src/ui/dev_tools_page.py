@@ -36,6 +36,10 @@ from src.database.env import (
     resolve_db_path,
 )
 from src.ui.auth_cookie import queue_clear_owner_cookie, queue_set_owner_cookie
+from src.ui.offline_bridge import (
+    OFFLINE_BRIDGE_TRANSIENT_KEYS,
+    render_demo_pending_queue_notice,
+)
 from src.ui.photo_ui import clear_photo_cache
 from src.ui.transfer_page import render_transfer_page
 from src.utils.auth import (
@@ -78,6 +82,7 @@ _TRANSIENT_EXACT_KEYS = frozenset(
         "transfer_pre_import_backup_downloaded",
         "transfer_skip_pre_import_backup",
         "confirm_replace_all_checkbox",
+        *OFFLINE_BRIDGE_TRANSIENT_KEYS,
     }
 )
 _TRANSIENT_PREFIXES = ("anom_", "flag_match_", "transfer_")
@@ -639,6 +644,8 @@ def _render_owner_access_section(
     auth_config: AuthConfig,
 ) -> None:
     st.divider()
+    if is_demo_mode:
+        render_demo_pending_queue_notice()
     with st.expander("🔒 Owner Access", expanded=False):
         if not is_demo_mode:
             st.caption(
