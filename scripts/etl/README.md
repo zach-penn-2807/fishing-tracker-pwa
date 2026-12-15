@@ -1,16 +1,20 @@
 # Legacy Notes ETL (`scripts/etl/`)
 
-Standalone pipeline scripts for transforming unstructured historical fishing notes (such as `Pit 2 full report 20/21/22.txt`) into a v2.0 JSON import bundle compatible with `src/utils/transfer.py` and `src/database/transfer_db.py`[cite: 3, 4, 6].
+Standalone, 100% offline pipeline scripts for transforming unstructured historical fishing notes (such as `Pit 2 full report 20/21/22.txt`) into a native **v2.1** JSON import bundle compatible with `src/utils/transfer.py` and `src/database/transfer_db.py`.
 
 ## Pipeline Stages
 
-1. `step1_normalize.py`: Strips Unicode replacement characters (`U+FFFC`), normalizes blank lines and headers/tokens, and inventories non-standard lines[cite: 4, 6].
-2. `step2_segment.py`: Groups lines into chronological sessions and mid-session swim stints with start/end timestamps[cite: 4, 6].
-3. `step3_parse_catches.py`: Parses `Mirror` and `Common` carp records (defaulting valid weight lines without an explicit species keyword to `Mirror`), converts weights to integer grams, formats ISO-8601 timestamps, and handles exclusions/notes[cite: 4, 6].
-4. `step4_export_bundle.py`: Validates against v2.0 bundle structure (`format_version: "2.0"`, `temp_session_id`, `temp_stint_id`, `sessions`, `swim_stints`, `catches`) and writes the JSON bundle and quarantine/exclusion reports[cite: 4, 6].
+1. `step1_normalize.py`: Strips Unicode replacement characters (`U+FFFC`), normalizes blank lines and canonical swim names, and writes `scripts/etl/output/step1_cleaned.txt`.
+2. `step2_segment.py`: Groups lines into chronological sessions (supporting day-first, month-first, slash-date, and lake-override headers) and time-bounded swim stints with strict clock-time parsing, writing `scripts/etl/output/step2_segmented.json`.
+3. `step3_parse_catches.py`: Parses `Mirror` and `Common` carp catches (defaulting weight-bearing lines without an explicit species to `Mirror`), converts weights to canonical integer `weight_grams`, deduplicates multi-catch photo captions and stock notes, computes offline moon illumination % and phase via `src/utils/moon.py:calculate_moon_details()`, and extracts canonical v2.1 `bait` and `rig` fields into `scripts/etl/output/step3_parsed.json`.
+4. `step4_export_bundle.py`: Validates records against v2.1 constraints, writes `scripts/etl/output/step4_quarantine_report.json`, and exports the native v2.1 bundle (`format_version: "2.1"`, `lake_locations: []`, automated weather/photo/lunar rise-set fields set to `null`) to `scripts/etl/output/pit2_legacy_import_v2_1.json`.
 
-## Domain & Edge-Case Rules
+## Running the Pipeline Locally
 
-- Default lake is `'Pit 2'` unless overridden in session headers; blank sessions are preserved, while non-carp species, unlanded fish, and guest catches are excluded from `catches`[cite: 4].
-- Raw notes and generated ETL output files are excluded from Git via `.gitignore` to keep local historical data private[cite: 4].
-- Catches exported with `0.0` illumination or `"Unknown"` moon phase are recalculated via `src/utils/moon.py` during import/validation, and suspicious timestamps/swims (such as `sess_007`, `sess_026`, `sess_055`, or `Unknown Swim`) can be reviewed/edited in the importer UI[cite: 3, 4].
+Place your raw notes at `scripts/etl/raw_notes.txt` (git-ignored) and run:
+
+```bash
+uv run python scripts/etl/step1_normalize.py
+uv run python scripts/etl/step2_segment.py
+uv run python scripts/etl/step3_parse_catches.py
+uv run python scripts/etl/step4_export_bundle.py

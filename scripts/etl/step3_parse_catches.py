@@ -1,12 +1,11 @@
 """
-Step 3: Catch Parsing & Schema Mapping for Dad's Legacy Fishing Notes.
+Step 3: Catch Parsing, Moon Calculation & v2.1 Tackle Mapping.
 
-Reads scripts/etl/output/step2_segmented.json, re-splits any swallowed
-session headers (e.g. 'October 7-8 m94%', 'October 31- 2 Nov m55%'),
-refines session/stint timestamps, parses valid Mirror/Common carp catches
-(defaulting weight-bearing lines without an explicit species to 'Mirror'),
-deduplicates photo-caption weight lines into catch notes, computes moon
-illumination % and phase via src/utils/moon.py, and writes
+Reads scripts/etl/output/step2_segmented.json, parses valid Mirror/Common carp
+catches (defaulting weight-bearing lines without an explicit species to
+'Mirror'), deduplicates photo-caption and stock-history lines into catch notes,
+extracts canonical v2.1 bait and rig fields, computes moon illumination % and
+phase via src/utils/moon.py:calculate_moon_details(), and writes
 scripts/etl/output/step3_parsed.json.
 """
 
@@ -22,40 +21,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-try:
-    from src.utils.moon import get_moon_info  # type: ignore
-except Exception:
-    get_moon_info = None
+from src.utils.moon import calculate_moon_details  # noqa: E402
 
 LB_TO_GRAMS = 453.59237
 OZ_TO_GRAMS = 28.349523125
-
-MONTHS: dict[str, int] = {
-    "jan": 1,
-    "january": 1,
-    "feb": 2,
-    "february": 2,
-    "mar": 3,
-    "march": 3,
-    "apr": 4,
-    "april": 4,
-    "may": 5,
-    "jun": 6,
-    "june": 6,
-    "jul": 7,
-    "july": 7,
-    "aug": 8,
-    "august": 8,
-    "sep": 9,
-    "sept": 9,
-    "september": 9,
-    "oct": 10,
-    "october": 10,
-    "nov": 11,
-    "november": 11,
-    "dec": 12,
-    "december": 12,
-}
 
 CANONICAL_SWIMS: list[str] = [
     "Motorway Swim",
@@ -75,44 +44,27 @@ _SWIM_REGEX = re.compile(
     r"\b(" + "|".join(re.escape(s) for s in CANONICAL_SWIMS) + r")\b",
     flags=re.IGNORECASE,
 )
-_SEASON_RE = re.compile(r"\bseason\s+(\d{2,4})\s*[-/]\s*(\d{2,4})\b", re.IGNORECASE)
-
-# Matches session headers starting with either:
-# - Month name + day/range ("October 7-8 m94%", "October 31- 2 Nov m55%", "August 20-21 0730-")
-# - Day/range + month ("9-10th March 0700-1500", "31-2 September 22", "23-25 October 24")
-# - Slash dates ("31/7-2/8", "9/8/25 am session", "2-4/10/25")
-_MONTH_FIRST_HEADER_RE = re.compile(
-    r"^\s*(?P<month>" + "|".join(MONTHS.keys()) + r")\s+(?P<d1>\d{1,2})\b",
-    flags=re.IGNORECASE,
-)
-_DAY_FIRST_HEADER_RE = re.compile(
-    r"^\s*(?P<d1>\d{1,2})(?:/(?P<m1>\d{1,2}))?(?:st|nd|rd|th)?\b"
-)
-_END_DAY_RE = re.compile(
-    r"(?:\s*-\s*(?P<d2>\d{1,2})(?:/(?P<m2>\d{1,2}))?(?:st|nd|rd|th)?)"
-)
-_MONTH_NAME_RE = re.compile(
-    r"\b(" + "|".join(MONTHS.keys()) + r")\b",
-    flags=re.IGNORECASE,
-)
-_SLASH_RANGE_RE = re.compile(
-    r"\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\s*-\s*\d{1,2}(?:/\d{1,2})?(?:/\d{2,4})?\b"
-)
-_DAY_RANGE_RE = re.compile(
-    r"^\s*\d{1,2}(?:st|nd|rd|th)?\s*-\s*\d{1,2}(?:/\d{1,2})?(?:st|nd|rd|th)?\b"
-)
-_YEAR_SUFFIX_RE = re.compile(r"(?:\b\d{1,2}/\d{1,2})/(?P<yr2>\d{2,4})\b")
-
-_TIME_TOKEN_PATTERN = r"(?:\d{3,4}|\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm)?)"
-_TIME_PAIR_RE = re.compile(
-    rf"\b(?P<t1>{_TIME_TOKEN_PATTERN})\s*-\s*(?P<t2>{_TIME_TOKEN_PATTERN})?",
-    re.IGNORECASE,
-)
 _MOVE_RE = re.compile(r"\b(moved?|move)\b", re.IGNORECASE)
 
-_ROD_RE = re.compile(r"\b(lh|left|md|middle|rh|right|m)\b", re.IGNORECASE)
+# Supports both spaced ('0310 Rh') and attached ('0300Rh') rod shorthand
+_ROD_RE = re.compile(
+    r"(?:(?<=\d)|\b)(lh|left|md|middle|rh|right)\b",
+    re.IGNORECASE,
+)
 _CATCH_TIME_RE = re.compile(
-    r"^\s*(?:(?P<day>\d{1,2})/)?(?P<clock>\d{1,2}(?:[.:]\d{2})?\s*(?:am|pm)?|\d{3,4})\b",
+    r"^\s*(?:(?P<day>\d{1,2})/)?(?P<clock>\d{1,2}[.:]\d{2}\s*(?:am|pm)?|\d{1,2}\s*(?:am|pm)|\d{3,4})(?=\b|lh|rh|md)",
+    re.IGNORECASE,
+)
+_INLINE_TIME_RE = re.compile(
+    r"\b(?P<clock>\d{1,2}[.:]\d{2}\s*(?:am|pm)?|\d{3,4})\b",
+    re.IGNORECASE,
+)
+
+# Standalone day markers inside a session ('17-', '18-', '21/8', 'Sept 2nd')
+_DAY_MARKER_DASH_RE = re.compile(r"^\s*(?P<day>\d{1,2})\s*-\s*$")
+_DAY_MARKER_SLASH_RE = re.compile(r"^\s*(?P<day>\d{1,2})/(?P<month>\d{1,2})\s*$")
+_DAY_MARKER_MONTH_RE = re.compile(
+    r"^\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+(?P<day>\d{1,2})(?:st|nd|rd|th)?\s*$",
     re.IGNORECASE,
 )
 
@@ -120,7 +72,8 @@ _HYPHEN_WEIGHT_RE = re.compile(r"\b(?P<lb>\d{1,3})\s*[-–]\s*(?P<oz>\d{1,2})\b"
 _DECIMAL_WEIGHT_RE = re.compile(r"\b(?P<lb>\d{1,3})\.(?P<oz>\d{1,2})\b")
 _WHOLE_LB_RE = re.compile(r"\b(?P<lb>\d{1,3})\s*(?:lb|lbs)\b", re.IGNORECASE)
 
-COMMON_KEYWORDS = ("common",)
+_COMMON_RE = re.compile(r"\b(?:common|comm)\b", re.IGNORECASE)
+_STOCK_NOTE_RE = re.compile(r"\b(?:stockie|stocking)\b", re.IGNORECASE)
 
 EXCLUSION_PHRASES = (
     "tench",
@@ -147,28 +100,41 @@ METADATA_ONLY_PHRASES = (
     "energiser",
 )
 
+# Ordered most-specific first; colors remain separate entries, Qbait intentionally dropped.
+_BAIT_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bwhite\s+(?:krill|kr|k)\s+waft(?:er)?\b", re.IGNORECASE), "White Krill Wafter"),
+    (re.compile(r"\b(?:krill|kr|k)\s+waft(?:er)?\b", re.IGNORECASE), "Krill Wafter"),
+    (re.compile(r"\bkrill\s+(?:pop[- ]?up|pup)\b", re.IGNORECASE), "Krill Pop-Up"),
+    (re.compile(r"\bkrill\b", re.IGNORECASE), "Krill"),
+    (re.compile(r"\bwhite\s+s?2t\s+(?:pop[- ]?up|pup)\b", re.IGNORECASE), "White Squid Tutti Pop-Up"),
+    (re.compile(r"\bwhite\s+s?2t\b", re.IGNORECASE), "White Squid Tutti"),
+    (re.compile(r"\bpink\s+s?2t\s+(?:pop[- ]?up|pup)\b", re.IGNORECASE), "Pink Squid Tutti Pop-Up"),
+    (re.compile(r"\bpink\s+s?2t\b", re.IGNORECASE), "Pink Squid Tutti"),
+    (re.compile(r"\bs2t\s+hr\b", re.IGNORECASE), "Squid Tutti Wafter"),
+    (re.compile(r"\bs2t\s+(?:pop[- ]?up|pup)\b", re.IGNORECASE), "Squid Tutti Pop-Up"),
+    (re.compile(r"\bs2t\b", re.IGNORECASE), "Squid Tutti"),
+    (re.compile(r"\bpink\s+(?:pop[- ]?up|pup)\b", re.IGNORECASE), "Pink Pop-Up"),
+    (re.compile(r"\bsqd\s*/\s*scpx\b", re.IGNORECASE), "Squid & Scopex"),
+    (re.compile(r"\bpnt\b", re.IGNORECASE), "Pineapple & Butyric Acid"),
+    (re.compile(r"\byell(?:ow)?\s+nut\b", re.IGNORECASE), "Yellow Nut"),
+    (re.compile(r"(?:\bcorn\b|🌽)", re.IGNORECASE), "Corn"),
+)
+
+# Ordered most-specific first.
+_RIG_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bchod\b", re.IGNORECASE), "Chod Rig"),
+    (re.compile(r"\bsld\b", re.IGNORECASE), "Slip D Rig"),
+    (re.compile(r"🐷(?:\s*rig)?", re.IGNORECASE), "Bag and Stringer"),
+    (re.compile(r"\bsemi[- ]?fixed\b", re.IGNORECASE), "Semi-Fixed Rig"),
+    (re.compile(r"\bfixed\s*,?\s*short\s+rig\b", re.IGNORECASE), "Fixed Short Rig"),
+    (re.compile(r"\brunning(?:\s+rig)?\b", re.IGNORECASE), "Running Rig"),
+    (re.compile(r"(?:pop[- ]?up|pup)\s+r\.?(?:\s|$)", re.IGNORECASE), "Running Rig"),
+)
+
 
 def imperial_to_grams(lb: int, oz: int = 0) -> int:
     """Convert UK lb + oz to integer grams."""
     return int(round(lb * LB_TO_GRAMS + oz * OZ_TO_GRAMS))
-
-
-def parse_season_years(header: str | None) -> tuple[int, int] | None:
-    """Return (start_year, end_year) as 4-digit years from a season header."""
-    if not header:
-        return None
-    m = _SEASON_RE.search(header)
-    if not m:
-        return None
-    y1 = int(m.group(1))
-    y2 = int(m.group(2))
-    if y1 < 100:
-        y1 += 2000
-    if y2 < 100:
-        y2 = (y1 // 100) * 100 + y2
-        if y2 < y1:
-            y2 += 100
-    return y1, y2
 
 
 def find_swims_in_line(line: str) -> list[str]:
@@ -179,53 +145,6 @@ def find_swims_in_line(line: str) -> list[str]:
         if canonical not in seen:
             seen.append(canonical)
     return seen
-
-
-def detect_lake_override(line: str, current_lake: str) -> str:
-    """Detect explicit lake overrides in headers/lines; otherwise keep current_lake."""
-    lower = line.lower()
-    if "dovecote" in lower:
-        return "Dovecote"
-    if "little lake" in lower:
-        return "Little Lake"
-    return current_lake
-
-
-def is_session_header(line: str) -> bool:
-    """
-    True if line starts a fishing session (month-first like 'October 7-8 m94%',
-    day-first like '9-10th March', or slash-date like '9/8/25 am session'),
-    excluding standalone date notes like 'Sept 2nd' or '21/8' or '12/1915 Rh'.
-    """
-    stripped = line.strip()
-    if not stripped:
-        return False
-    # Exclude catch timestamps like '12/1915 Rh' or '19/0720 Rh' or bare '21/8' or 'Sept 2nd'
-    if re.match(r"^\d{1,2}/\d{3,4}\b", stripped):
-        return False
-    if re.match(r"^\d{1,2}/\d{1,2}$", stripped):
-        return False
-    if re.match(r"^(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:st|nd|rd|th)?$", stripped, re.IGNORECASE):
-        return False
-
-    if "dovecote" in stripped.lower():
-        return True
-
-    m_first = _MONTH_FIRST_HEADER_RE.match(stripped)
-    if m_first:
-        # Must have a day range (October 7-8) or moon/time info (September 25 m.75%)
-        after = stripped[m_first.end() :]
-        if re.match(r"^\s*-\s*\d{1,2}", after) or re.search(r"(\d{3,4}|m\.?\s*\d+%)", stripped, re.IGNORECASE):
-            return True
-
-    lead = _DAY_FIRST_HEADER_RE.match(stripped)
-    if not lead:
-        return False
-
-    has_month_name = bool(_MONTH_NAME_RE.search(stripped))
-    has_slash_range = bool(_SLASH_RANGE_RE.search(stripped))
-    has_day_range = bool(_DAY_RANGE_RE.match(stripped))
-    return has_month_name or has_slash_range or has_day_range
 
 
 def parse_clock_time(token: str | None, fallback: time) -> time:
@@ -253,7 +172,7 @@ def parse_clock_time(token: str | None, fallback: time) -> time:
         if len(cleaned) in (3, 4):
             hour = int(cleaned[:-2])
             minute = int(cleaned[-2:])
-        elif len(cleaned) <= 2:
+        elif meridiem is not None:
             hour = int(cleaned)
             minute = 0
         else:
@@ -271,211 +190,6 @@ def parse_clock_time(token: str | None, fallback: time) -> time:
     return fallback
 
 
-def resegment_swallowed_headers(sessions: list[dict]) -> list[dict]:
-    """
-    Scan raw_lines inside each session from Step 2; if a subsequent line is
-    actually a session header that Step 2 missed (e.g. 'October 7-8 m94%'),
-    split it out into its own session block with its own swim stints.
-    """
-    rebuilt: list[dict] = []
-    counter = 0
-
-    for orig in sessions:
-        raw_lines = orig.get("raw_lines", [])
-        if not raw_lines:
-            continue
-
-        buckets: list[list[str]] = [[raw_lines[0]]]
-        for ln in raw_lines[1:]:
-            if is_session_header(ln):
-                buckets.append([ln])
-            else:
-                buckets[-1].append(ln)
-
-        for bucket in buckets:
-            counter += 1
-            sess_id = f"sess_{counter:03d}"
-            header = bucket[0]
-            lake = detect_lake_override(header, orig.get("lake_name", "Pit 2"))
-            if "dovecote" not in header.lower() and "little lake" not in header.lower():
-                lake = "Pit 2"
-
-            stints: list[dict] = []
-            for ln in bucket:
-                lake = detect_lake_override(ln, lake)
-                swims = find_swims_in_line(ln)
-                is_move = bool(_MOVE_RE.search(ln))
-                for sw in swims:
-                    existing = [st["swim_name"] for st in stints]
-                    if is_move or sw not in existing:
-                        t_m = re.search(r"\b(\d{1,2}[:.]\d{2}|\d{3,4})\b", ln)
-                        stints.append(
-                            {
-                                "temp_stint_id": f"{sess_id}_stint_{len(stints) + 1:02d}",
-                                "swim_name": sw,
-                                "raw_time_token": t_m.group(1) if t_m else None,
-                                "started_at": orig["start_time"],
-                                "ended_at": orig["end_time"],
-                            }
-                        )
-
-            if not stints:
-                stints.append(
-                    {
-                        "temp_stint_id": f"{sess_id}_stint_01",
-                        "swim_name": "Unknown Swim",
-                        "raw_time_token": None,
-                        "started_at": orig["start_time"],
-                        "ended_at": orig["end_time"],
-                    }
-                )
-
-            rebuilt.append(
-                {
-                    "temp_session_id": sess_id,
-                    "season": orig.get("season"),
-                    "lake_name": lake,
-                    "header_raw": header,
-                    "start_time": orig["start_time"],
-                    "end_time": orig["end_time"],
-                    "notes": f"Season: {orig['season']}" if orig.get("season") else "",
-                    "swim_stints": stints,
-                    "raw_lines": bucket,
-                }
-            )
-
-    return rebuilt
-
-
-def refine_session_timestamps(sessions: list[dict]) -> list[dict]:
-    """
-    Compute clean ISO-8601 start_time/end_time for every session (including
-    re-split headers) and align swim_stints within each session window.
-    """
-    season_first_month: dict[str, int] = {}
-    for s in sessions:
-        season_key = s.get("season") or ""
-        header = s.get("header_raw", "")
-        m_match = _MONTH_NAME_RE.search(header)
-        lead = _DAY_FIRST_HEADER_RE.match(header)
-        if season_key and season_key not in season_first_month:
-            if m_match:
-                season_first_month[season_key] = MONTHS[m_match.group(1).lower()]
-            elif lead and lead.group("m1"):
-                season_first_month[season_key] = int(lead.group("m1"))
-
-    last_resolved_month = 3
-    for s in sessions:
-        header = s.get("header_raw", "")
-        season_key = s.get("season") or ""
-        season_years = parse_season_years(season_key)
-        first_month = season_first_month.get(season_key)
-
-        m_first = _MONTH_FIRST_HEADER_RE.match(header)
-        lead = _DAY_FIRST_HEADER_RE.match(header)
-        d1 = d2 = None
-        m1_raw = m2_raw = None
-
-        if m_first:
-            d1 = int(m_first.group("d1"))
-            end_m = _END_DAY_RE.search(header[m_first.end() :])
-            d2 = int(end_m.group("d2")) if end_m and end_m.group("d2") else d1
-            m2_raw = end_m.group("m2") if end_m else None
-        elif lead:
-            d1 = int(lead.group("d1"))
-            m1_raw = lead.group("m1")
-            end_m = _END_DAY_RE.search(header[lead.end() :])
-            d2 = int(end_m.group("d2")) if end_m and end_m.group("d2") else d1
-            m2_raw = end_m.group("m2") if end_m else None
-        elif "dovecote" in header.lower():
-            dm = re.search(r"(\d{1,2})/(\d{1,2})/(\d{2,4})", header)
-            if dm:
-                d1 = d2 = int(dm.group(1))
-                m1_raw = m2_raw = dm.group(2)
-
-        if d1 is not None:
-            all_months = [MONTHS[m.group(1).lower()] for m in _MONTH_NAME_RE.finditer(header)]
-            if all_months:
-                start_month = all_months[0]
-                end_month = all_months[-1] if len(all_months) > 1 else (int(m2_raw) if m2_raw else start_month)
-            elif m1_raw:
-                start_month = int(m1_raw)
-                end_month = int(m2_raw) if m2_raw else start_month
-            else:
-                start_month = end_month = last_resolved_month
-
-            last_resolved_month = end_month
-
-            yr_match = _YEAR_SUFFIX_RE.search(header)
-            if yr_match:
-                yr = int(yr_match.group("yr2"))
-                if yr < 100:
-                    yr += 2000
-                start_year = end_year = yr
-            elif season_years:
-                start_yr, end_yr = season_years
-                if first_month is not None and start_yr != end_yr:
-                    start_year = start_yr if start_month >= first_month else end_yr
-                    end_year = start_yr if end_month >= first_month else end_yr
-                else:
-                    start_year = end_yr if start_month <= 2 else start_yr
-                    end_year = end_yr if end_month <= 2 else start_yr
-            else:
-                start_year = end_year = datetime.fromisoformat(s["start_time"]).year
-
-            if end_month < start_month and end_year == start_year:
-                end_year += 1
-
-            # Find time pair on header or first body line (e.g. '1800-2100')
-            combined_header_text = " ".join(s.get("raw_lines", [])[:3])
-            t_match = _TIME_PAIR_RE.search(combined_header_text)
-            start_clock = parse_clock_time(t_match.group("t1") if t_match else None, time(8, 0))
-            end_clock = parse_clock_time(t_match.group("t2") if t_match else None, time(12, 0))
-
-            try:
-                start_dt = datetime.combine(datetime(start_year, start_month, d1).date(), start_clock)
-            except ValueError:
-                start_dt = datetime.combine(datetime(start_year, start_month, min(d1, 28)).date(), start_clock)
-
-            try:
-                end_dt = datetime.combine(datetime(end_year, end_month, d2).date(), end_clock)
-            except ValueError:
-                end_dt = datetime.combine(datetime(end_year, end_month, min(d2, 28)).date(), end_clock)
-
-            if end_dt < start_dt:
-                end_dt = start_dt + timedelta(hours=12)
-
-            s["start_time"] = start_dt.isoformat()
-            s["end_time"] = end_dt.isoformat()
-
-        sess_start = datetime.fromisoformat(s["start_time"])
-        sess_end = datetime.fromisoformat(s["end_time"])
-        stints = s.get("swim_stints", [])
-        for idx, stint in enumerate(stints):
-            if idx == 0:
-                stint["started_at"] = sess_start.isoformat()
-            else:
-                tok = stint.get("raw_time_token")
-                clk = parse_clock_time(tok, time(12, 0))
-                cand = datetime.combine(sess_start.date(), clk)
-                if cand < sess_start and sess_end.date() > sess_start.date():
-                    cand = datetime.combine(sess_start.date() + timedelta(days=1), clk)
-                if cand < sess_start:
-                    cand = sess_start
-                if cand > sess_end:
-                    cand = sess_end
-                stint["started_at"] = cand.isoformat()
-
-        for idx, stint in enumerate(stints):
-            stint.pop("raw_time_token", None)
-            if idx + 1 < len(stints):
-                stint["ended_at"] = stints[idx + 1]["started_at"]
-            else:
-                stint["ended_at"] = sess_end.isoformat()
-
-    return sessions
-
-
 def normalize_rod(token: str) -> str:
     """Map rod shorthand to v2 schema rod values ('Left', 'Middle', 'Right')."""
     low = token.lower()
@@ -486,24 +200,40 @@ def normalize_rod(token: str) -> str:
     return "Right"
 
 
+def extract_tackle(line: str) -> tuple[str | None, str | None]:
+    """Extract canonical (bait, rig) from a catch or follow-up note line."""
+    bait: str | None = None
+    rig: str | None = None
+
+    for pattern, canonical_bait in _BAIT_PATTERNS:
+        if pattern.search(line):
+            bait = canonical_bait
+            break
+
+    for pattern, canonical_rig in _RIG_PATTERNS:
+        if pattern.search(line):
+            rig = canonical_rig
+            break
+
+    return bait, rig
+
+
 def extract_weight_grams(line: str) -> tuple[int | None, str | None]:
     """
     Extract integer weight_grams and optional note from a line.
     Supports '43lb8oz', '38lb 8oz', '30lb-10oz', '38-8', '33.8', '30lb4', '40lb plus'.
-    Ignores moon percentages ('99%') and date ranges ('10-11th').
+    Ignores moon percentages ('99%'), date ranges ('10-11th'), and leading times.
     """
-    # Strip moon percentage tokens and date-range tokens so they aren't parsed as weights
     cleaned = re.sub(r"\bm\.?\s*\d+(?:\s*[-/~]\s*\d+)*%", "", line, flags=re.IGNORECASE)
     cleaned = re.sub(r"\b\d{1,2}\s*-\s*\d{1,2}(?:st|nd|rd|th)\b", "", cleaned, flags=re.IGNORECASE)
-    # Strip leading day/time prefix like '12/1915' or '0930'
-    cleaned = re.sub(r"^\s*(?:\d{1,2}/)?\d{3,4}\b", "", cleaned)
+    cleaned = re.sub(r"^\s*(?:\d{1,2}/)?\d{3,4}(?=\b|lh|rh|md)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^\s*\d{1,2}[.:]\d{2}\b", "", cleaned)
 
     m_plus = re.search(r"\b(\d{1,3})\s*(?:lb|lbs)?\s*(?:plus|\+)\b", cleaned, re.IGNORECASE)
     if m_plus:
         lb = int(m_plus.group(1))
         return imperial_to_grams(lb, 0), f"Approximate weight from '{m_plus.group(0).strip()}'"
 
-    # e.g., '38lb 8oz', '30lb-10oz', '43lb8oz', '31lb 10', '30lb4'
     m_lb_oz = re.search(
         r"\b(?P<lb>\d{1,3})\s*(?:lb|lbs)\s*(?:[-–\s])?\s*(?P<oz>\d{1,2})?\s*(?:oz)?\b",
         cleaned,
@@ -540,26 +270,45 @@ def extract_weight_grams(line: str) -> tuple[int | None, str | None]:
     return None, None
 
 
-def resolve_catch_timestamp(line: str, session: dict) -> str:
+def _extract_day_marker(line: str) -> int | None:
+    """Return day-of-month if line is a standalone day marker ('17-', '21/8', 'Sept 2nd')."""
+    for regex in (_DAY_MARKER_DASH_RE, _DAY_MARKER_SLASH_RE, _DAY_MARKER_MONTH_RE):
+        m = regex.match(line)
+        if m:
+            return int(m.group("day"))
+    return None
+
+
+def resolve_catch_timestamp(
+    line: str,
+    session: dict,
+    active_day: int | None = None,
+) -> str:
     """Resolve an ISO-8601 caught_at timestamp within the session's date range."""
     sess_start = datetime.fromisoformat(session["start_time"])
     sess_end = datetime.fromisoformat(session["end_time"])
 
     m = _CATCH_TIME_RE.search(line)
-    if not m:
+    day_str = m.group("day") if m else None
+    clock_str = m.group("clock") if m else None
+
+    if clock_str is None:
+        inline_m = _INLINE_TIME_RE.search(line)
+        if inline_m:
+            clock_str = inline_m.group("clock")
+
+    if clock_str is None:
         midpoint = sess_start + (sess_end - sess_start) / 2
         return midpoint.replace(microsecond=0).isoformat()
 
-    day_str = m.group("day")
-    clock_str = m.group("clock")
     clock = parse_clock_time(clock_str, sess_start.time())
+    day_hint = int(day_str) if day_str else active_day
 
     target_date = sess_start.date()
-    if day_str:
-        day_num = int(day_str)
+    if day_hint is not None:
         cur = sess_start.date()
         while cur <= sess_end.date():
-            if cur.day == day_num:
+            if cur.day == day_hint:
                 target_date = cur
                 break
             cur += timedelta(days=1)
@@ -596,30 +345,27 @@ def find_matching_stint(session: dict, caught_at_iso: str) -> dict:
 def compute_moon(caught_at_iso: str) -> tuple[float, str]:
     """Compute (moon_illumination_pct, moon_phase) via src/utils/moon.py."""
     dt = datetime.fromisoformat(caught_at_iso)
-    if callable(get_moon_info):
-        info = get_moon_info(dt)
-        if isinstance(info, dict):
-            pct = float(info.get("illumination_pct", info.get("moon_illumination_pct", 0.0)))
-            phase = str(info.get("phase_name", info.get("moon_phase", "Unknown")))
-            return round(pct, 1), phase
-        if isinstance(info, (tuple, list)) and len(info) >= 2:
-            return round(float(info[0]), 1), str(info[1])
-    return 0.0, "Unknown"
+    info = calculate_moon_details(dt)
+    pct = round(float(info["illumination_pct"]), 1)
+    phase = str(info["phase_name"])
+    return pct, phase
 
 
 def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
     """
     Parse raw_lines inside a session into (catches, excluded_items, context_count).
-    - Weight-bearing lines without explicit 'Common' default to 'Mirror'.
-    - Caption-style weight lines immediately after a catch with matching weight
-      (within ~60g) are attached to the preceding catch's notes instead of
-      creating a duplicate catch.
+    - Weight-bearing lines without explicit 'Common'/'Comm' default to 'Mirror'.
+    - Caption-style weight lines (no rod, no time) matching any catch in the
+      current session within 65g are attached as captions rather than duplicated.
+    - Stock-history notes ('Stockie from ... @14-5') fold into the preceding catch.
+    - Extracts canonical v2.1 bait and rig (including from immediate follow-up lines).
     """
     catches: list[dict] = []
     excluded: list[dict] = []
     context_count = 0
     extra_session_notes: list[str] = []
     in_guest_block = False
+    active_day: int | None = None
 
     body_lines = session.get("raw_lines", [])[1:]
 
@@ -630,7 +376,7 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
 
         low = stripped.lower()
 
-        if "guest" in low:
+        if "guest" in low or re.search(r"\bjake\s+in\s+the\b", low):
             in_guest_block = True
             excluded.append(
                 {
@@ -643,6 +389,8 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
 
         if low.startswith("me ") or low == "me":
             in_guest_block = False
+            context_count += 1
+            continue
 
         if in_guest_block:
             excluded.append(
@@ -652,6 +400,12 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
                     "reason": "Guest catch (excluded per rule)",
                 }
             )
+            continue
+
+        day_marker = _extract_day_marker(stripped)
+        if day_marker is not None:
+            active_day = day_marker
+            context_count += 1
             continue
 
         if any(phrase in low for phrase in EXCLUSION_PHRASES):
@@ -668,7 +422,17 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
             context_count += 1
             if any(
                 k in low
-                for k in ("receiver", "reciever", "battery", "varta", "duracell", "energiser", "spawning", "khv", "lockdown")
+                for k in (
+                    "receiver",
+                    "reciever",
+                    "battery",
+                    "varta",
+                    "duracell",
+                    "energiser",
+                    "spawning",
+                    "khv",
+                    "lockdown",
+                )
             ):
                 extra_session_notes.append(stripped)
             continue
@@ -685,30 +449,45 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
 
         weight_grams, weight_note = extract_weight_grams(stripped)
         rod_match = _ROD_RE.search(stripped)
-        time_match = _CATCH_TIME_RE.search(stripped)
+        time_match = _CATCH_TIME_RE.search(stripped) or _INLINE_TIME_RE.search(stripped)
 
         if weight_grams is None:
             # Qualitative follow-up note (rig, bait, named fish caption without weight)
             context_count += 1
             if catches:
                 catches[-1]["notes"] += f" | {stripped}"
+                follow_bait, follow_rig = extract_tackle(stripped)
+                if follow_bait and not catches[-1]["bait"]:
+                    catches[-1]["bait"] = follow_bait
+                if follow_rig and not catches[-1]["rig"]:
+                    catches[-1]["rig"] = follow_rig
             else:
                 extra_session_notes.append(stripped)
             continue
 
-        # Photo-caption duplicate check: no rod, no catch time, and within ~60g of previous catch
+        # Stock-history notes ('Stockie from Jan 22 @14-5', 'AJS Nov 22 stocking @12-13')
+        if catches and not rod_match and not time_match and _STOCK_NOTE_RE.search(stripped):
+            catches[-1]["notes"] += f" | Stock note: {stripped}"
+            context_count += 1
+            continue
+
+        # Multi-catch photo-caption check: no rod, no time, and within 65g of any catch in session
         if catches and not rod_match and not time_match:
-            prev = catches[-1]
-            if abs(prev["weight_grams"] - weight_grams) <= 65:
-                prev["notes"] += f" | Caption: {stripped}"
+            matched_catch = next(
+                (c for c in reversed(catches) if abs(c["weight_grams"] - weight_grams) <= 65),
+                None,
+            )
+            if matched_catch is not None:
+                matched_catch["notes"] += f" | Caption: {stripped}"
                 context_count += 1
                 continue
 
-        carp_type = "Common" if any(kw in low for kw in COMMON_KEYWORDS) else "Mirror"
+        carp_type = "Common" if _COMMON_RE.search(stripped) else "Mirror"
         rod = normalize_rod(rod_match.group(1)) if rod_match else "Middle"
-        caught_at = resolve_catch_timestamp(stripped, session)
+        caught_at = resolve_catch_timestamp(stripped, session, active_day=active_day)
         stint = find_matching_stint(session, caught_at)
         moon_pct, moon_phase = compute_moon(caught_at)
+        bait, rig = extract_tackle(stripped)
 
         notes_parts = [f"Raw line: {stripped}"]
         if weight_note:
@@ -725,6 +504,8 @@ def parse_session_catches(session: dict) -> tuple[list[dict], list[dict], int]:
                 "caught_at": caught_at,
                 "moon_illumination_pct": moon_pct,
                 "moon_phase": moon_phase,
+                "bait": bait,
+                "rig": rig,
                 "description": stripped,
                 "notes": " | ".join(notes_parts),
             }
@@ -752,8 +533,7 @@ def main() -> None:
         sys.exit(1)
 
     raw_payload = json.loads(input_path.read_text(encoding="utf-8"))
-    split_sessions = resegment_swallowed_headers(raw_payload.get("sessions", []))
-    sessions = refine_session_timestamps(split_sessions)
+    sessions = raw_payload.get("sessions", [])
 
     all_excluded: list[dict] = []
     total_catches = 0
@@ -804,6 +584,7 @@ def main() -> None:
             print(
                 f"  • [{s['temp_session_id']}] {c['caught_at']} | {c['swim_name']} | "
                 f"{c['rod']} | {c['carp_type']} | {c['weight_grams']}g | "
+                f"bait={c['bait']} | rig={c['rig']} | "
                 f"{c['moon_illumination_pct']}% {c['moon_phase']}"
             )
             shown += 1
