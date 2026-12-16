@@ -494,6 +494,35 @@ def get_session_stints(
         return [dict(r) for r in rows]
 
 
+def get_all_swim_stints(
+    lake_name: str | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return all swim stints joined with their session's lake_name in chronological order."""
+    with closing(get_connection(db_path)) as conn:
+        if lake_name:
+            rows = conn.execute(
+                """
+                SELECT st.*, s.lake_name
+                FROM swim_stints st
+                JOIN sessions s ON s.id = st.session_id
+                WHERE s.lake_name = ?
+                ORDER BY st.started_at ASC, st.id ASC
+                """,
+                (lake_name,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT st.*, s.lake_name
+                FROM swim_stints st
+                JOIN sessions s ON s.id = st.session_id
+                ORDER BY st.started_at ASC, st.id ASC
+                """
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def find_stint_for_timestamp(
     session_id: int,
     caught_at_iso: str,
