@@ -1,12 +1,20 @@
+"""Explore tab: thin Streamlit UI over src/utils/analytics.py and analytics_charts.py."""
+
 from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
+import plotly.graph_objects as go
 import streamlit as st
 
 from src.database.db import (
+    get_all_sessions,
+    get_all_swim_stints,
+    get_known_baits,
     get_known_lakes,
+    get_known_rigs,
     get_swims_for_lake,
     query_catches,
     summarize_catches,
@@ -17,18 +25,116 @@ from src.ui.formatting import (
     kg_to_grams,
     lb_oz_to_grams,
 )
+from src.utils.analytics import (
+    AnalyticsSnapshot,
+    EffortSummary,
+    build_analytics_snapshot,
+)
+from src.utils.analytics_charts import (
+    CHART_THEME,
+    build_bait_rig_heatmap,
+    build_category_bar_chart,
+    build_hourly_bites_chart,
+    build_pb_progression_chart,
+    build_swim_efficiency_chart,
+    build_weight_distribution_chart,
+)
 from src.utils.moon import MOON_PHASES, format_moon_label
 
+ALL_LAKES_OPTION = "All Lakes"
+_PLOTLY_CONFIG: dict[str, Any] = {"displayModeBar": False}
 
-def _render_summary_card(title: str, catches: list[dict], primary_unit: str) -> None:
+
+def build_analytics_lake_options(lakes: list[str]) -> list[str]:
+    """Build the top-level Explore scope selector options."""
+    return [ALL_LAKES_OPTION, *lakes]
+
+
+def resolve_selected_lake_scope(selected_option: str | None) -> str | None:
+    """Convert the scope selector label into a lake_name filter (None for All Lakes)."""
+    if not selected_option or selected_option == ALL_LAKES_OPTION:
+        return None
+    return selected_option
+
+
+def load_analytics_snapshot(
+    lake_name: str | None = None,
+    db_path: Path | str | None = None,
+) -> AnalyticsSnapshot:
+    """Load sessions, stints, and catches in 3 bulk queries and build an AnalyticsSnapshot."""
+    sessions = get_all_sessions(db_path=db_path)
+    stints = get_all_swim_stints(lake_name=lake_name, db_path=db_path)
+    catches = query_catches(lake_name=lake_name, db_path=db_path)
+    return build_analytics_snapshot(sessions, stints, catches, lake_name=lake_name)
+
+
+def format_effort_kpis(
+    summary: EffortSummary,
+    primary_unit: str = "lb",
+) -> dict[str, str]:
+    """Format an EffortSummary into ready-to-display metric labels."""
+    pb_str = (
+        format_weight(summary.personal_best_grams, primary_unit, show_secondary=False)
+        if summary.personal_best_grams
+        else "—"
+    )
+    avg_str = (
+        format_weight(summary.average_weight_grams, primary_unit, show_secondary=False)
+        if summary.average_weight_grams
+        else "—"
+    )
+    hours_str = f"{summary.total_hours_fished:.1f}h" if summary.closed_sessions else "—"
+    hpf_str = f"{summary.hours_per_fish:.1f}h" if summary.hours_per_fish is not None else "—"
+    blank_str = f"{summary.blank_rate_pct:.1f}%" if summary.blank_rate_pct is not None else "—"
+
+    open_note = ""
+    if summary.open_sessions_excluded == 1:
+        open_note = (
+            "1 active session is excluded from closed effort stats "
+            "(Hours Fished, Hours / Fish, and Blank Rate)."
+        )
+    elif summary.open_sessions_excluded > 1:
+        open_note = (
+            f"{summary.open_sessions_excluded} active sessions are excluded from closed effort stats "
+            "(Hours Fished, Hours / Fish, and Blank Rate)."
+        )
+
+    return {
+        "total_catches": str(summary.total_catches),
+        "total_hours_fished": hours_str,
+        "hours_per_fish": hpf_str,
+        "blank_rate_pct": blank_str,
+        "personal_best": pb_str,
+        "average_weight": avg_str,
+        "ratio": format_carp_ratio(summary.mirror_count, summary.common_count),
+        "open_sessions_note": open_note,
+    }
+
+
+def _render_chart(fig: go.Figure, *, key: str) -> None:
+    """Render a Plotly figure with consistent mobile-friendly configuration."""
+    st.plotly_chart(fig, width="stretch", config=_PLOTLY_CONFIG, key=key)
+
+
+def _render_summary_card(title: str, catches: list[dict[str, Any]], primary_unit: str) -> None:
     """Render a reusable summary block for a filtered set or comparison side."""
     stats = summarize_catches(catches)
     with st.container(border=True):
         st.markdown(f"**{title}**")
         c1, c2, c3 = st.columns(3)
         c1.metric("Total Carp", stats["total"])
-        c2.metric("Biggest", format_weight(stats["max_grams"], primary_unit, show_secondary=False) if stats["max_grams"] else "—")
-        c3.metric("Average", format_weight(stats["avg_grams"], primary_unit, show_secondary=False) if stats["avg_grams"] else "—")
+        c2.metric(
+            "Biggest",
+            format_weight(stats["max_grams"], primary_unit, show_secondary=False)
+            if stats["max_grams"]
+            else "—",
+        )
+        c3.metric(
+            "Average",
+            format_weight(stats["avg_grams"], primary_unit, show_secondary=False)
+            if stats["avg_grams"]
+            else "—",
+        )
 
         st.caption(f"Ratio: **{format_carp_ratio(stats['mirrors'], stats['commons'])}**")
         rod_bits = [
@@ -38,52 +144,162 @@ def _render_summary_card(title: str, catches: list[dict], primary_unit: str) -> 
         st.caption("Rods — " + " • ".join(rod_bits))
 
 
+def _render_effort_overview(snapshot: AnalyticsSnapshot, primary_unit: str) -> None:
+    """Render the top-level effort KPIs and interactive chart sub-tabs."""
+    kpis = format_effort_kpis(snapshot.summary, primary_unit=primary_unit)
+    scope_label = snapshot.lake_scope or ALL_LAKES_OPTION
+
+    with st.container(border=True):
+        st.markdown(f"**{scope_label} — Effort & Catch Overview**")
+        r1_c1, r1_c2, r1_c3 = st.columns(3)
+        r1_c1.metric("Total Carp", kpis["total_catches"])
+        r1_c2.metric("Hours Fished", kpis["total_hours_fished"])
+        r1_c3.metric("Hours / Fish", kpis["hours_per_fish"])
+
+        r2_c1, r2_c2, r2_c3 = st.columns(3)
+        r2_c1.metric("Personal Best", kpis["personal_best"])
+        r2_c2.metric("Average", kpis["average_weight"])
+        r2_c3.metric("Blank Rate", kpis["blank_rate_pct"])
+
+        st.caption(f"Ratio: **{kpis['ratio']}**")
+        if kpis["open_sessions_note"]:
+            st.caption(kpis["open_sessions_note"])
+
+    tab_overview, tab_swims, tab_conditions = st.tabs(
+        ["Overview & Timing", "Swims & Tackle", "Conditions & Moon"]
+    )
+
+    with tab_overview:
+        _render_chart(
+            build_pb_progression_chart(snapshot.pb_progression, primary_unit=primary_unit),
+            key="analytics_chart_pb",
+        )
+        _render_chart(
+            build_hourly_bites_chart(snapshot.hourly_bites_uk),
+            key="analytics_chart_hourly",
+        )
+        _render_chart(
+            build_weight_distribution_chart(
+                snapshot.weight_grams_list, primary_unit=primary_unit
+            ),
+            key="analytics_chart_weights",
+        )
+
+    with tab_swims:
+        _render_chart(
+            build_swim_efficiency_chart(snapshot.swim_efficiency, primary_unit=primary_unit),
+            key="analytics_chart_swims",
+        )
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.rod_breakdown,
+                title="Rod Distribution",
+                primary_unit=primary_unit,
+                horizontal=False,
+                color=CHART_THEME["secondary"],
+            ),
+            key="analytics_chart_rods",
+        )
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.bait_leaderboard,
+                title="Top Baits",
+                primary_unit=primary_unit,
+            ),
+            key="analytics_chart_baits",
+        )
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.rig_leaderboard,
+                title="Top Rigs",
+                primary_unit=primary_unit,
+                color=CHART_THEME["secondary"],
+            ),
+            key="analytics_chart_rigs",
+        )
+        _render_chart(
+            build_bait_rig_heatmap(snapshot.bait_rig_matrix, primary_unit=primary_unit),
+            key="analytics_chart_bait_rig",
+        )
+
+    with tab_conditions:
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.pressure_trend_breakdown,
+                title="Barometric Pressure Trend",
+                primary_unit=primary_unit,
+                horizontal=False,
+                color=CHART_THEME["accent"],
+            ),
+            key="analytics_chart_pressure",
+        )
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.wind_direction_breakdown,
+                title="Wind Direction",
+                primary_unit=primary_unit,
+                horizontal=False,
+                color=CHART_THEME["secondary"],
+            ),
+            key="analytics_chart_wind",
+        )
+        _render_chart(
+            build_category_bar_chart(
+                snapshot.moon_phase_breakdown,
+                title="Moon Phase Breakdown",
+                primary_unit=primary_unit,
+                horizontal=False,
+                color=CHART_THEME["primary"],
+            ),
+            key="analytics_chart_moon",
+        )
+
+
 def render_analytics_tab(
     primary_unit: str = "lb",
     db_path: Path | str | None = None,
 ) -> None:
-    """Render Tab 3: Lake -> Swim drill-down, compound filters, and A vs B comparisons."""
+    """Render Tab 3: Effort analytics, interactive charts, compound filters, and A vs B comparisons."""
+    all_sessions = get_all_sessions(db_path=db_path)
     all_catches = query_catches(db_path=db_path)
-    if not all_catches:
-        st.info("No carp catches logged yet. Log catches in Tab 1 to unlock drill-downs, filters, and comparisons.")
+    if not all_sessions and not all_catches:
+        st.info(
+            "No sessions or carp catches logged yet. Log a session in Tab 1 to unlock analytics, filters, and comparisons."
+        )
         return
 
-    # --- 1. LAKE -> SWIM DRILL-DOWN & ROD SUMMARY ---
-    st.subheader("Lake → Swim Drill-Down & Rod Summary")
+    # --- 1. ANALYTICS SCOPE, EFFORT KPIS & INTERACTIVE CHARTS ---
+    st.subheader("Effort Analytics & Charts")
     lakes = get_known_lakes(db_path=db_path)
-    selected_lake = st.selectbox("Select Lake", options=lakes, key="drill_lake_select")
-
-    lake_catches = query_catches(lake_name=selected_lake, db_path=db_path)
-    _render_summary_card(f"{selected_lake} (All Swims)", lake_catches, primary_unit)
-
-    swims_in_lake = get_swims_for_lake(selected_lake, db_path=db_path)
-    if swims_in_lake:
-        st.markdown("**Swims Fished on This Lake:**")
-        for swim in swims_in_lake:
-            swim_catches = query_catches(lake_name=selected_lake, swim_name=swim, db_path=db_path)
-            swim_stats = summarize_catches(swim_catches)
-            pb_str = (
-                format_weight(swim_stats["max_grams"], primary_unit, show_secondary=False)
-                if swim_stats["max_grams"]
-                else "No catches"
-            )
-            st.markdown(
-                f"- **{swim}** — {format_carp_ratio(swim_stats['mirrors'], swim_stats['commons'])} • PB: **{pb_str}**"
-            )
+    selected_scope = st.selectbox(
+        "Analytics Scope",
+        options=build_analytics_lake_options(lakes),
+        key="analytics_lake_scope",
+    )
+    lake_scope = resolve_selected_lake_scope(selected_scope)
+    snapshot = load_analytics_snapshot(lake_name=lake_scope, db_path=db_path)
+    _render_effort_overview(snapshot, primary_unit=primary_unit)
 
     st.divider()
 
     # --- 2. COMPOUND FILTER & SIZE THRESHOLDS (> X / < Y) ---
     st.subheader("Catch Filter & Size Thresholds")
+    known_baits = get_known_baits(db_path=db_path)
+    known_rigs = get_known_rigs(db_path=db_path)
+
     f_col1, f_col2 = st.columns(2)
     with f_col1:
-        f_lake = st.selectbox("Filter Lake", options=["All Lakes"] + lakes, key="filter_lake")
+        f_lake = st.selectbox("Filter Lake", options=[ALL_LAKES_OPTION] + lakes, key="filter_lake")
         f_variety = st.selectbox("Carp Variety", options=["All", "Mirror", "Common"], key="filter_variety")
         f_moon = st.selectbox("Moon Phase", options=["All Phases"] + MOON_PHASES, key="filter_moon")
+        f_bait = st.selectbox("Bait", options=["All Baits"] + known_baits, key="filter_bait")
     with f_col2:
-        swim_pool = get_swims_for_lake(None if f_lake == "All Lakes" else f_lake, db_path=db_path)
+        swim_pool = get_swims_for_lake(
+            None if f_lake == ALL_LAKES_OPTION else f_lake, db_path=db_path
+        )
         f_swim = st.selectbox("Filter Swim", options=["All Swims"] + swim_pool, key="filter_swim")
         f_rod = st.selectbox("Rod", options=["All Rods", "Left", "Middle", "Right"], key="filter_rod")
+        f_rig = st.selectbox("Rig", options=["All Rigs"] + known_rigs, key="filter_rig")
 
     use_min = st.checkbox("Minimum weight filter (> X)", value=False, key="use_min_weight")
     min_grams: int | None = None
@@ -110,7 +326,7 @@ def render_analytics_tab(
             max_grams = kg_to_grams(float(max_kg))
 
     matched = query_catches(
-        lake_name=None if f_lake == "All Lakes" else f_lake,
+        lake_name=None if f_lake == ALL_LAKES_OPTION else f_lake,
         swim_name=None if f_swim == "All Swims" else f_swim,
         carp_type=None if f_variety == "All" else f_variety,
         rod=None if f_rod == "All Rods" else f_rod,
@@ -118,6 +334,8 @@ def render_analytics_tab(
         min_grams=min_grams,
         max_grams=max_grams,
         db_path=db_path,
+        bait=None if f_bait == "All Baits" else f_bait,
+        rig=None if f_rig == "All Rigs" else f_rig,
     )
     _render_summary_card(f"Matching Catches ({len(matched)})", matched, primary_unit)
 
