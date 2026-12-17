@@ -1,7 +1,8 @@
-"""Explore tab: thin Streamlit UI over src/utils/analytics.py and analytics_charts.py."""
+"""Explore tab: thin Streamlit UI over analytics.py, analytics_charts.py, and nlq_engine.py."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, MutableMapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -40,9 +41,27 @@ from src.utils.analytics_charts import (
     build_weight_distribution_chart,
 )
 from src.utils.moon import MOON_PHASES, format_moon_label
+from src.utils.nlq import GeminiConfig, NLQQuerySpec, load_gemini_config
+from src.utils.nlq_engine import (
+    NLQ_PRESETS,
+    NLQExecutionResult,
+    ask_logbook,
+    execute_nlq_spec,
+    run_nlq_preset,
+)
 
 ALL_LAKES_OPTION = "All Lakes"
+DEMO_NLQ_MAX_QUESTIONS = 3
 _PLOTLY_CONFIG: dict[str, Any] = {"displayModeBar": False}
+
+NLQ_ACTIVE_PAYLOAD_KEY = "nlq_active_payload"
+NLQ_QUESTION_INPUT_KEY = "nlq_question_input"
+DEMO_NLQ_USED_COUNT_KEY = "demo_nlq_questions_used"
+
+NLQ_TRANSIENT_STATE_KEYS: tuple[str, ...] = (
+    NLQ_ACTIVE_PAYLOAD_KEY,
+    NLQ_QUESTION_INPUT_KEY,
+)
 
 
 def build_analytics_lake_options(lakes: list[str]) -> list[str]:
@@ -111,9 +130,267 @@ def format_effort_kpis(
     }
 
 
+def build_nlq_scope_id(db_path: Path | str | None, *, is_demo_mode: bool = False) -> str:
+    """Derive a stable environment scope identifier so NLQ caches never cross DB boundaries."""
+    prefix = "demo" if is_demo_mode else "env"
+    target = str(Path(db_path).resolve()) if db_path is not None else "live_default"
+    return f"{prefix}:{target}"
+
+
+def get_demo_nlq_remaining(
+    state: MutableMapping[str, Any],
+    *,
+    is_demo_mode: bool,
+) -> int | None:
+    """Return remaining live AI questions for Demo Mode, or None when uncapped (Live/Test)."""
+    if not is_demo_mode:
+        return None
+    used = int(state.get(DEMO_NLQ_USED_COUNT_KEY, 0))
+    return max(0, DEMO_NLQ_MAX_QUESTIONS - used)
+
+
+def clear_nlq_state(state: MutableMapping[str, Any]) -> None:
+    """Clear the currently displayed NLQ result while preserving Demo quota accounting."""
+    state.pop(NLQ_ACTIVE_PAYLOAD_KEY, None)
+
+
+def submit_nlq_preset(
+    state: MutableMapping[str, Any],
+    preset_id: str,
+    *,
+    db_path: Path | str | None,
+    primary_unit: str = "lb",
+) -> NLQExecutionResult:
+    """Run a local zero-API-call preset chip and store its spec for live unit-aware rerenders."""
+    result = run_nlq_preset(preset_id, db_path=db_path, primary_unit=primary_unit)
+    state[NLQ_ACTIVE_PAYLOAD_KEY] = {
+        "source": "preset",
+        "question": result.question,
+        "spec": result.spec,
+        "from_cache": False,
+        "error": None,
+        "error_code": None,
+    }
+    return result
+
+
+def submit_nlq_question(
+    state: MutableMapping[str, Any],
+    question: str,
+    *,
+    db_path: Path | str | None,
+    primary_unit: str = "lb",
+    is_demo_mode: bool = False,
+    config: GeminiConfig | None = None,
+    today_uk: str | None = None,
+    use_cache: bool = True,
+    llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
+    | None = None,
+) -> NLQExecutionResult:
+    """Submit a live NLQ question with per-session Demo Mode rate limiting."""
+    remaining = get_demo_nlq_remaining(state, is_demo_mode=is_demo_mode)
+    if remaining is not None and remaining <= 0:
+        limit_msg = (
+            f"Demo Mode includes {DEMO_NLQ_MAX_QUESTIONS} live AI questions per session. "
+            "All 5 instant preset buttons remain unlimited!"
+        )
+        state[NLQ_ACTIVE_PAYLOAD_KEY] = {
+            "source": "ai",
+            "question": question.strip(),
+            "spec": None,
+            "from_cache": False,
+            "error": limit_msg,
+            "error_code": "demo_limit_reached",
+        }
+        return NLQExecutionResult(
+            question=question.strip(),
+            source="ai",
+            spec=None,
+            is_supported=False,
+            answer=limit_msg,
+            filter_pills=(),
+            matched_catches=(),
+            total_matched=0,
+            effort_safe=False,
+            figure=None,
+            error=limit_msg,
+            error_code="demo_limit_reached",
+        )
+
+    scope_id = build_nlq_scope_id(db_path, is_demo_mode=is_demo_mode)
+    result = ask_logbook(
+        question,
+        db_path=db_path,
+        scope_id=scope_id,
+        primary_unit=primary_unit,
+        config=config,
+        today_uk=today_uk,
+        use_cache=use_cache,
+        llm_caller=llm_caller,
+    )
+
+    should_charge_demo = (
+        is_demo_mode
+        and not result.from_cache
+        and result.error_code not in {"empty_question", "not_configured"}
+    )
+    if should_charge_demo:
+        state[DEMO_NLQ_USED_COUNT_KEY] = int(state.get(DEMO_NLQ_USED_COUNT_KEY, 0)) + 1
+
+    state[NLQ_ACTIVE_PAYLOAD_KEY] = {
+        "source": "ai",
+        "question": result.question,
+        "spec": result.spec,
+        "from_cache": result.from_cache,
+        "error": result.error,
+        "error_code": result.error_code,
+    }
+    return result
+
+
+def resolve_active_nlq_result(
+    state: MutableMapping[str, Any],
+    *,
+    db_path: Path | str | None,
+    primary_unit: str = "lb",
+) -> NLQExecutionResult | None:
+    """Re-execute the active NLQQuerySpec live so unit switches and new catches stay fresh."""
+    payload = state.get(NLQ_ACTIVE_PAYLOAD_KEY)
+    if not isinstance(payload, dict):
+        return None
+
+    spec = payload.get("spec")
+    question = str(payload.get("question") or "")
+    source = "preset" if payload.get("source") == "preset" else "ai"
+    error = payload.get("error")
+    error_code = payload.get("error_code")
+
+    if error or not isinstance(spec, NLQQuerySpec):
+        return NLQExecutionResult(
+            question=question,
+            source=source,
+            spec=None,
+            is_supported=False,
+            answer=str(error or "AI search is temporarily unavailable."),
+            filter_pills=(),
+            matched_catches=(),
+            total_matched=0,
+            effort_safe=False,
+            figure=None,
+            from_cache=bool(payload.get("from_cache")),
+            error=str(error) if error else None,
+            error_code=str(error_code) if error_code else None,
+        )
+
+    return execute_nlq_spec(
+        spec,
+        db_path=db_path,
+        primary_unit=primary_unit,
+        question=question,
+        source=source,
+        from_cache=bool(payload.get("from_cache")),
+    )
+
+
 def _render_chart(fig: go.Figure, *, key: str) -> None:
     """Render a Plotly figure with consistent mobile-friendly configuration."""
     st.plotly_chart(fig, width="stretch", config=_PLOTLY_CONFIG, key=key)
+
+
+def _render_ask_logbook_section(
+    *,
+    primary_unit: str,
+    db_path: Path | str | None,
+    is_demo_mode: bool,
+) -> None:
+    """Render the thin 'Ask Your Logbook' NLQ search bar, 5 preset chips, and answer card."""
+    st.subheader("Ask Your Logbook")
+    gemini_cfg = load_gemini_config()
+    remaining = get_demo_nlq_remaining(st.session_state, is_demo_mode=is_demo_mode)
+
+    if is_demo_mode:
+        quota_note = (
+            f"Demo Mode: **{remaining} of {DEMO_NLQ_MAX_QUESTIONS}** live AI questions left this session "
+            "• Instant preset buttons are unlimited."
+        )
+        st.caption(quota_note)
+    elif gemini_cfg is None:
+        st.caption("Instant preset buttons work offline. Add `GEMINI_API_KEY` to enable free-text AI search.")
+
+    with st.form("nlq_ask_form", clear_on_submit=False):
+        q_col, btn_col = st.columns([4, 1])
+        question_text = q_col.text_input(
+            "Ask a question in plain English",
+            placeholder="e.g. Biggest mirrors over 20lb on falling pressure?",
+            key=NLQ_QUESTION_INPUT_KEY,
+            label_visibility="collapsed",
+        )
+        submitted = btn_col.form_submit_button(
+            "Ask",
+            type="primary",
+            width="stretch",
+            disabled=(remaining == 0),
+        )
+
+    if submitted:
+        submit_nlq_question(
+            st.session_state,
+            question_text,
+            db_path=db_path,
+            primary_unit=primary_unit,
+            is_demo_mode=is_demo_mode,
+            config=gemini_cfg,
+        )
+
+    st.caption("Instant presets (no AI quota used):")
+    preset_cols = st.columns(len(NLQ_PRESETS))
+    for col, preset in zip(preset_cols, NLQ_PRESETS, strict=True):
+        if col.button(preset.label, key=f"nlq_preset_{preset.id}", width="stretch"):
+            submit_nlq_preset(
+                st.session_state,
+                preset.id,
+                db_path=db_path,
+                primary_unit=primary_unit,
+            )
+
+    active_result = resolve_active_nlq_result(
+        st.session_state,
+        db_path=db_path,
+        primary_unit=primary_unit,
+    )
+    if active_result is None:
+        return
+
+    with st.container(border=True):
+        hdr_col, clr_col = st.columns([5, 1])
+        badge = "Instant Preset" if active_result.source == "preset" else "AI Query"
+        hdr_col.markdown(f"**{badge}:** {active_result.question}")
+        if clr_col.button("Clear", key="nlq_clear_result", width="stretch"):
+            clear_nlq_state(st.session_state)
+            st.rerun()
+
+        if active_result.error:
+            st.warning(active_result.answer)
+            return
+
+        if not active_result.is_supported:
+            st.info(active_result.answer)
+            return
+
+        st.markdown(active_result.answer)
+        if active_result.filter_pills:
+            st.caption("Active filters: " + " • ".join(f"`{pill}`" for pill in active_result.filter_pills))
+
+        if active_result.figure is not None:
+            _render_chart(active_result.figure, key="nlq_result_chart")
+
+        if active_result.spec and active_result.spec.aggregation_intent == "top_catches" and active_result.matched_catches:
+            for c in active_result.matched_catches:
+                ts_fmt = datetime.fromisoformat(c["caught_at"]).strftime("%d %b %Y %H:%M")
+                st.markdown(
+                    f"- **{format_weight(int(c['weight_grams']), primary_unit)}** {c['carp_type']} "
+                    f"({c['rod']}) @ *{c['lake_name']} — {c['swim_name']}* ({ts_fmt})"
+                )
 
 
 def _render_summary_card(title: str, catches: list[dict[str, Any]], primary_unit: str) -> None:
@@ -258,8 +535,10 @@ def _render_effort_overview(snapshot: AnalyticsSnapshot, primary_unit: str) -> N
 def render_analytics_tab(
     primary_unit: str = "lb",
     db_path: Path | str | None = None,
+    *,
+    is_demo_mode: bool = False,
 ) -> None:
-    """Render Tab 3: Effort analytics, interactive charts, compound filters, and A vs B comparisons."""
+    """Render Tab 3: Ask Your Logbook, effort analytics, interactive charts, filters, and A vs B."""
     all_sessions = get_all_sessions(db_path=db_path)
     all_catches = query_catches(db_path=db_path)
     if not all_sessions and not all_catches:
@@ -267,6 +546,15 @@ def render_analytics_tab(
             "No sessions or carp catches logged yet. Log a session in Tab 1 to unlock analytics, filters, and comparisons."
         )
         return
+
+    # --- 0. ASK YOUR LOGBOOK (NATURAL LANGUAGE EXPLORE + INSTANT PRESETS) ---
+    _render_ask_logbook_section(
+        primary_unit=primary_unit,
+        db_path=db_path,
+        is_demo_mode=is_demo_mode,
+    )
+
+    st.divider()
 
     # --- 1. ANALYTICS SCOPE, EFFORT KPIS & INTERACTIVE CHARTS ---
     st.subheader("Effort Analytics & Charts")
