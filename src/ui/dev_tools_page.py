@@ -32,9 +32,10 @@ from src.database.env import (
     LIVE_DB_PATH,
     TEST_DB_PATH,
     get_environment_label,
-    is_database_empty,
+   is_database_empty,
     resolve_db_path,
 )
+from src.ui.analytics_tab import NLQ_TRANSIENT_STATE_KEYS
 from src.ui.auth_cookie import queue_clear_owner_cookie, queue_set_owner_cookie
 from src.ui.offline_bridge import (
     OFFLINE_BRIDGE_TRANSIENT_KEYS,
@@ -54,6 +55,7 @@ from src.utils.media import (
     clear_local_test_media,
     describe_media_storage,
 )
+from src.utils.nlq import describe_nlq_status, load_gemini_config
 from src.utils.notifications import (
     NotificationConfig,
     UrlOpener,
@@ -83,6 +85,7 @@ _TRANSIENT_EXACT_KEYS = frozenset(
         "transfer_skip_pre_import_backup",
         "confirm_replace_all_checkbox",
         *OFFLINE_BRIDGE_TRANSIENT_KEYS,
+        *NLQ_TRANSIENT_STATE_KEYS,
     }
 )
 _TRANSIENT_PREFIXES = ("anom_", "flag_match_", "transfer_")
@@ -223,6 +226,23 @@ def format_media_storage_status(
     )
     return f"{status.label} ({status.target})"
 
+
+def format_nlq_status(
+    *,
+    is_demo_mode: bool = False,
+    environ: Mapping[str, str] | None = None,
+    env_file: Path | str | None = DEFAULT_ENV_FILE,
+    allow_dotenv: bool | None = None,
+) -> str:
+    """Return a secret-free Gemini NLQ status label (masking internal details in Demo)."""
+    config = load_gemini_config(
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
+    )
+    return describe_nlq_status(is_demo_mode=is_demo_mode, config=config)
+
+
 def handle_owner_unlock_submit(
     candidate: str,
     stored_hash: str | None,
@@ -274,6 +294,7 @@ def handle_owner_lock(session_state: MutableMapping[str, Any]) -> None:
 def _render_demo_environment_section(db_path: Path) -> None:
     storage_status = format_storage_status(db_path, is_demo_mode=True)
     media_status = format_media_storage_status(db_path, is_demo_mode=True)
+    nlq_status = format_nlq_status(is_demo_mode=True)
 
     st.subheader("Database Environment")
     st.caption(
@@ -296,6 +317,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
     )
     st.markdown(f"**Current Mode:** `Demo`  |  **Storage Backend:** `{storage_status}`")
     st.markdown(f"**Media Storage:** `{media_status}`")
+    st.markdown(f"**AI Explore (NLQ):** `{nlq_status}`")
 
     st.divider()
     st.subheader("Demo Sandbox Controls")
@@ -362,6 +384,7 @@ def _render_environment_section(
     env_label = get_environment_label(is_test_mode)
     storage_status = format_storage_status(db_path)
     media_status = format_media_storage_status(db_path)
+    nlq_status = format_nlq_status(is_demo_mode=False)
 
     st.subheader("Database Environment")
     st.caption(
@@ -388,6 +411,7 @@ def _render_environment_section(
 
     st.markdown(f"**Current Mode:** `{env_label}`  |  **Storage Backend:** `{storage_status}`")
     st.markdown(f"**Media Storage:** `{media_status}`")
+    st.markdown(f"**AI Explore (NLQ):** `{nlq_status}`")
 
     st.divider()
     st.subheader("Test Data Controls")

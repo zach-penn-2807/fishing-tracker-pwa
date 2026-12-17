@@ -194,7 +194,11 @@ def render_tracker_home() -> None:
     with tab_sessions:
         render_sessions_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
     with tab_explore:
-        render_analytics_tab(primary_unit=primary_unit, db_path=mode.active_db_path)
+        render_analytics_tab(
+            primary_unit=primary_unit,
+            db_path=mode.active_db_path,
+            is_demo_mode=mode.is_demo_mode,
+        )
     with tab_conditions:
         render_conditions_tab(db_path=mode.active_db_path)
 
