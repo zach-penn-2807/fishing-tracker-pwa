@@ -1037,7 +1037,6 @@ def get_catches_missing_environment(
         return [dict(r) for r in rows]
 
 
-
 def query_catches(
     session_id: int | None = None,
     lake_name: str | None = None,
@@ -1051,20 +1050,25 @@ def query_catches(
     *,
     bait: str | None = None,
     rig: str | None = None,
+    pressure_trend: str | None = None,
+    wind_direction: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    inclusive_weight: bool = False,
 ) -> list[dict[str, Any]]:
-    """Query catches with optional compound filters (size > X / < Y, lake, swim, rod, variety, moon, bait, rig)."""
+    """Query catches with optional compound filters across tackle, weather, moon, weight, and dates."""
     clauses: list[str] = []
     params: list[Any] = []
 
     if session_id is not None:
         clauses.append("session_id = ?")
         params.append(session_id)
-    if lake_name:
-        clauses.append("lake_name = ?")
-        params.append(lake_name)
-    if swim_name:
-        clauses.append("swim_name = ?")
-        params.append(swim_name)
+    if clean_lake := _normalize_optional_text(lake_name):
+        clauses.append("LOWER(TRIM(lake_name)) = LOWER(TRIM(?))")
+        params.append(clean_lake)
+    if clean_swim := _normalize_optional_text(swim_name):
+        clauses.append("LOWER(TRIM(swim_name)) = LOWER(TRIM(?))")
+        params.append(clean_swim)
     if carp_type:
         clauses.append("carp_type = ?")
         params.append(carp_type)
@@ -1075,17 +1079,37 @@ def query_catches(
         clauses.append("moon_phase = ?")
         params.append(moon_phase)
     if min_grams is not None:
-        clauses.append("weight_grams > ?")
+        op = ">=" if inclusive_weight else ">"
+        clauses.append(f"weight_grams {op} ?")
         params.append(int(min_grams))
     if max_grams is not None:
-        clauses.append("weight_grams < ?")
+        op = "<=" if inclusive_weight else "<"
+        clauses.append(f"weight_grams {op} ?")
         params.append(int(max_grams))
-    if bait:
+    if clean_bait := _normalize_optional_text(bait):
         clauses.append("LOWER(TRIM(bait)) = LOWER(TRIM(?))")
-        params.append(bait)
-    if rig:
+        params.append(clean_bait)
+    if clean_rig := _normalize_optional_text(rig):
         clauses.append("LOWER(TRIM(rig)) = LOWER(TRIM(?))")
-        params.append(rig)
+        params.append(clean_rig)
+    if clean_trend := _normalize_optional_text(pressure_trend):
+        clauses.append("LOWER(TRIM(pressure_trend)) = LOWER(TRIM(?))")
+        params.append(clean_trend)
+    if clean_wind := _normalize_optional_text(wind_direction):
+        clauses.append("LOWER(TRIM(wind_direction)) = LOWER(TRIM(?))")
+        params.append(clean_wind)
+    if clean_from := _normalize_optional_text(date_from):
+        if len(clean_from) == 10:
+            clauses.append("substr(caught_at, 1, 10) >= ?")
+        else:
+            clauses.append("caught_at >= ?")
+        params.append(clean_from)
+    if clean_to := _normalize_optional_text(date_to):
+        if len(clean_to) == 10:
+            clauses.append("substr(caught_at, 1, 10) <= ?")
+        else:
+            clauses.append("caught_at <= ?")
+        params.append(clean_to)
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     sql = f"SELECT * FROM catches {where_sql} ORDER BY caught_at DESC, id DESC"
