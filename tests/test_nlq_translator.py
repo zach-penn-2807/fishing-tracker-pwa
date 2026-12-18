@@ -13,6 +13,7 @@ from src.utils.nlq import (
     GeminiConfig,
     NLQQuerySpec,
     NLQVocabulary,
+    build_gemini_generate_config,
     build_nlq_prompts,
     clear_nlq_cache,
     describe_nlq_status,
@@ -39,7 +40,7 @@ def test_load_gemini_config_env_precedence_and_pytest_suppression(tmp_path: Path
     from_dotenv = load_gemini_config(environ={}, env_file=env_file, allow_dotenv=True)
     assert from_dotenv == GeminiConfig(api_key="dotenv-secret-key", model="gemini-2.5-flash-lite")
 
-    # os.environ takes precedence over .env and defaults to gemini-2.5-flash
+    # os.environ takes precedence over .env and defaults to gemini-3.5-flash-lite
     from_env = load_gemini_config(
         environ={"GEMINI_API_KEY": "env-key"},
         env_file=env_file,
@@ -49,16 +50,16 @@ def test_load_gemini_config_env_precedence_and_pytest_suppression(tmp_path: Path
 
 
 def test_describe_nlq_status_masks_details_in_demo_mode() -> None:
-    cfg = GeminiConfig(api_key="super-secret-token", model="gemini-2.5-flash")
+    cfg = GeminiConfig(api_key="super-secret-token", model="gemini-3.5-flash-lite")
 
     live_status = describe_nlq_status(is_demo_mode=False, config=cfg)
-    assert "gemini-2.5-flash" in live_status
+    assert "gemini-3.5-flash-lite" in live_status
     assert "super-secret-token" not in live_status
 
     demo_status = describe_nlq_status(is_demo_mode=True, config=cfg)
     assert "Demo Mode" in demo_status
     assert "3 AI questions" in demo_status
-    assert "gemini-2.5-flash" not in demo_status
+    assert "gemini-3.5-flash-lite" not in demo_status
     assert "super-secret-token" not in demo_status
 
     unset_status = describe_nlq_status(is_demo_mode=False, config=None)
@@ -235,3 +236,9 @@ def test_translate_question_preserves_unsupported_prompt_injection_flag() -> Non
     assert res.spec is not None
     assert res.spec.is_supported is False
     assert "read-only" in (res.spec.unsupported_reason or "")
+
+    def test_build_gemini_generate_config_validates_against_real_sdk() -> None:
+        cfg = build_gemini_generate_config("Test system instruction")
+        assert cfg.response_mime_type == "application/json"
+        assert cfg.response_schema is not None
+        assert cfg.response_schema.properties["aggregation_intent"].enum is not None

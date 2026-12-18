@@ -24,10 +24,10 @@ from src.utils.weather import CARDINAL_DIRECTIONS
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
 GEMINI_MODEL_ENV = "GEMINI_MODEL"
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_ENV_FILE = Path(".env")
 
-NLQ_TIMEOUT_SECONDS = 8.0
+NLQ_TIMEOUT_SECONDS = 10.0
 NLQ_CACHE_TTL_SECONDS = 900.0
 NLQ_CACHE_MAX_ENTRIES = 128
 
@@ -36,6 +36,38 @@ _CANONICAL_RODS = {r.casefold(): r for r in RODS}
 _CANONICAL_PRESSURE = {p.casefold(): p for p in PRESSURE_TRENDS}
 _CANONICAL_WIND = {w.casefold(): w for w in CARDINAL_DIRECTIONS}
 _CANONICAL_MOON = {m.casefold(): m for m in MOON_PHASES}
+
+AGGREGATION_INTENTS: tuple[str, ...] = (
+    "summary",
+    "top_catches",
+    "leaderboard_bait",
+    "leaderboard_rig",
+    "leaderboard_swim",
+    "leaderboard_rod",
+    "leaderboard_moon",
+    "leaderboard_pressure",
+    "leaderboard_wind",
+    "bait_rig_matrix",
+    "hourly_bites",
+    "pb_progression",
+)
+
+SORT_METRICS: tuple[str, ...] = ("count", "max_weight", "avg_weight")
+
+RECOMMENDED_CHARTS: tuple[str, ...] = (
+    "pb_progression",
+    "hourly_bites",
+    "weight_distribution",
+    "swim_efficiency",
+    "rod_breakdown",
+    "bait_leaderboard",
+    "rig_leaderboard",
+    "bait_rig_heatmap",
+    "pressure_trend",
+    "wind_direction",
+    "moon_phase",
+    "none",
+)
 
 AggregationIntent = Literal[
     "summary",
@@ -136,6 +168,30 @@ class NLQQuerySpec(BaseModel):
             cleaned = value.strip()
             return cleaned if cleaned else None
         return value
+
+    @field_validator("min_weight_value", "max_weight_value", "limit", mode="before")
+    @classmethod
+    def _coerce_optional_number(cls, value: Any) -> Any:
+        if value is None or isinstance(value, bool):
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            if not cleaned or cleaned.casefold() in {"null", "none", "n/a"}:
+                return None
+        return value
+
+    @field_validator("is_supported", mode="before")
+    @classmethod
+    def _coerce_is_supported(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            lowered = value.strip().casefold()
+            if lowered in {"true", "yes", "1"}:
+                return True
+            if lowered in {"false", "no", "0"}:
+                return False
+        return True if value is None else value
 
     @field_validator("carp_type", mode="before")
     @classmethod
@@ -337,8 +393,10 @@ def build_nlq_prompts(
         "- Do NOT convert pounds to grams; output numeric weight values with 'lb' or 'kg'.\n"
         f"- Today's UK date is {uk_date}. Resolve relative dates (e.g. 'last month', 'this year', "
         "'last autumn') into YYYY-MM-DD date_from and date_to.\n"
-        "- Set sort_metric='max_weight' for 'biggest/heaviest', 'avg_weight' for 'highest average', "
-        "and 'count' for 'most/best/top'."
+        f"- aggregation_intent MUST be one of: {', '.join(AGGREGATION_INTENTS)}.\n"
+        f"- sort_metric MUST be one of: {', '.join(SORT_METRICS)} "
+        "('max_weight' for biggest/heaviest, 'avg_weight' for highest average, 'count' for most/best/top).\n"
+        f"- recommended_chart MUST be one of: {', '.join(RECOMMENDED_CHARTS)}."
     )
 
     vocab_payload = {
@@ -377,17 +435,59 @@ def _build_cache_key(
     return (normalized_q, vocab_hash, today_uk)
 
 
+def _build_gemini_response_schema() -> dict[str, Any]:
+    """Build an OpenAPI 3.0 schema compatible with google-genai response_schema."""
+    return {
+        "type": "OBJECT",
+        "properties": {
+            "is_supported": {"type": "BOOLEAN"},
+            "unsupported_reason": {"type": "STRING", "nullable": True},
+            "lake_name": {"type": "STRING", "nullable": True},
+            "swim_name": {"type": "STRING", "nullable": True},
+            "carp_type": {"type": "STRING", "nullable": True},
+            "rod": {"type": "STRING", "nullable": True},
+            "bait": {"type": "STRING", "nullable": True},
+            "rig": {"type": "STRING", "nullable": True},
+            "moon_phase": {"type": "STRING", "nullable": True},
+            "pressure_trend": {"type": "STRING", "nullable": True},
+            "wind_direction": {"type": "STRING", "nullable": True},
+            "min_weight_value": {"type": "NUMBER", "nullable": True},
+            "min_weight_unit": {"type": "STRING", "nullable": True},
+            "max_weight_value": {"type": "NUMBER", "nullable": True},
+            "max_weight_unit": {"type": "STRING", "nullable": True},
+            "date_from": {"type": "STRING", "nullable": True},
+            "date_to": {"type": "STRING", "nullable": True},
+            "aggregation_intent": {"type": "STRING", "enum": list(AGGREGATION_INTENTS)},
+            "sort_metric": {"type": "STRING", "enum": list(SORT_METRICS)},
+            "limit": {"type": "INTEGER", "nullable": True},
+            "recommended_chart": {"type": "STRING", "enum": list(RECOMMENDED_CHARTS)},
+        },
+        "required": ["is_supported", "aggregation_intent", "sort_metric", "recommended_chart"],
+    }
+
+
+def build_gemini_generate_config(system_instruction: str) -> Any:
+    """Construct a real google.genai.types.GenerateContentConfig (testable offline)."""
+    from google.genai import types
+
+    return types.GenerateContentConfig(
+        system_instruction=system_instruction,
+        response_mime_type="application/json",
+        response_schema=_build_gemini_response_schema(),
+    )
+
+
 def _call_gemini_sdk(
     config: GeminiConfig,
     system_instruction: str,
     user_prompt: str,
     timeout_seconds: float,
 ) -> NLQQuerySpec | str:
-    """Invoke google-genai with strict structured JSON output and an explicit timeout."""
+    """Invoke google-genai with structured JSON output and an explicit >=10s timeout."""
     from google import genai
     from google.genai import types
 
-    timeout_ms = max(1000, int(timeout_seconds * 1000))
+    timeout_ms = max(10_000, int(timeout_seconds * 1000))
     client = genai.Client(
         api_key=config.api_key,
         http_options=types.HttpOptions(timeout=timeout_ms),
@@ -395,24 +495,22 @@ def _call_gemini_sdk(
     response = client.models.generate_content(
         model=config.model,
         contents=user_prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=system_instruction,
-            temperature=0.0,
-            response_mime_type="application/json",
-            response_schema=NLQQuerySpec,
-        ),
+        config=build_gemini_generate_config(system_instruction),
     )
-    parsed = getattr(response, "parsed", None)
-    if isinstance(parsed, NLQQuerySpec):
-        return parsed
     text = getattr(response, "text", None)
     if isinstance(text, str) and text.strip():
         return text
+    parsed = getattr(response, "parsed", None)
+    if isinstance(parsed, NLQQuerySpec):
+        return parsed
+    if isinstance(parsed, dict):
+        return json.dumps(parsed)
     raise ValueError("Gemini returned an empty response.")
 
 
 def _classify_api_error(exc: Exception) -> tuple[str, str]:
-    msg = str(exc).lower()
+    raw_msg = " ".join(str(exc).split())
+    msg = raw_msg.lower()
     if "429" in msg or "resource_exhausted" in msg or "quota" in msg or "rate" in msg:
         return (
             "rate_limited",
@@ -423,9 +521,10 @@ def _classify_api_error(exc: Exception) -> tuple[str, str]:
             "timeout",
             "AI search timed out (signal may be weak). Instant preset buttons still work offline.",
         )
+    detail = f" ({raw_msg[:180]})" if raw_msg else ""
     return (
         "api_error",
-        "AI search is temporarily unavailable. You can still use the instant preset buttons or manual filters below.",
+        f"AI search is temporarily unavailable{detail}. You can still use the instant preset buttons or manual filters below.",
     )
 
 
@@ -485,13 +584,22 @@ def translate_question(
         elif isinstance(raw_result, dict):
             spec = NLQQuerySpec.model_validate(raw_result)
         elif isinstance(raw_result, str):
-            spec = NLQQuerySpec.model_validate_json(raw_result)
+            cleaned_json = raw_result.strip()
+            if cleaned_json.startswith("```"):
+                lines = cleaned_json.splitlines()
+                if lines and lines[0].startswith("```"):
+                    lines = lines[1:]
+                if lines and lines[-1].strip() == "```":
+                    lines = lines[:-1]
+                cleaned_json = "\n".join(lines).strip()
+            spec = NLQQuerySpec.model_validate_json(cleaned_json)
         else:
             raise ValueError("Unexpected translator payload type.")
-    except (ValidationError, ValueError, json.JSONDecodeError):
+    except (ValidationError, ValueError, json.JSONDecodeError) as exc:
+        detail = f" ({' '.join(str(exc).split())[:160]})" if str(exc).strip() else ""
         return NLQTranslationResult(
             spec=None,
-            error="Could not understand that response cleanly. Try rephrasing your question or use a preset button.",
+            error=f"Could not understand that response cleanly{detail}. Try rephrasing your question or use a preset button.",
             error_code="invalid_response",
             model_used=active_config.model,
         )

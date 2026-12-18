@@ -23,7 +23,7 @@ def test_format_nlq_status_live_unset_and_demo_masking() -> None:
         environ={"GEMINI_API_KEY": "secret-api-key-123"},
         allow_dotenv=False,
     )
-    assert "gemini-2.5-flash" in live_configured
+    assert "gemini-3.5-flash-lite" in live_configured
     assert "secret-api-key-123" not in live_configured
 
     live_unset = format_nlq_status(
@@ -40,7 +40,7 @@ def test_format_nlq_status_live_unset_and_demo_masking() -> None:
     )
     assert "Demo Mode" in demo_configured
     assert "3 AI questions" in demo_configured
-    assert "gemini-2.5-flash" not in demo_configured
+    assert "gemini-3.5-flash-lite" not in demo_configured
     assert "secret-api-key-123" not in demo_configured
 
 
