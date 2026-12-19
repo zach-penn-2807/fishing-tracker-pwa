@@ -29,6 +29,8 @@ POSTCODES_API_BASE = "https://api.postcodes.io"
 FORECAST_CUTOFF_DAYS = 5
 PRESSURE_TREND_THRESHOLD_HPA = 1.0
 CONDITIONS_CACHE_TTL_SECONDS = 900.0
+MAX_WEATHER_CACHE_ENTRIES = 256
+MAX_CONDITIONS_WINDOW_CACHE_ENTRIES = 64
 COORD_PRECISION_DECIMALS = 2
 DEFAULT_BACKFILL_BATCH_DAYS = 30
 
@@ -95,6 +97,36 @@ def clear_weather_cache() -> None:
     """Clear in-memory Open-Meteo TTL caches (primarily for tests and manual refresh)."""
     _CATCH_WEATHER_CACHE.clear()
     _CONDITIONS_WINDOW_CACHE.clear()
+
+
+def _store_cache_entry(
+    cache: dict[tuple[Any, ...], tuple[float, Any]],
+    cache_key: tuple[Any, ...],
+    mono_now: float,
+    value: Any,
+    *,
+    max_entries: int,
+    ttl_seconds: float = CONDITIONS_CACHE_TTL_SECONDS,
+) -> None:
+    """Store a cache entry while pruning expired keys and enforcing a strict max_entries cap."""
+    if max_entries <= 0:
+        cache.clear()
+        return
+
+    if cache_key not in cache and len(cache) >= max_entries:
+        expired_keys = [
+            key
+            for key, (cached_at, _) in cache.items()
+            if (mono_now - cached_at) >= ttl_seconds
+        ]
+        for key in expired_keys:
+            cache.pop(key, None)
+
+        while len(cache) >= max_entries:
+            oldest_key = min(cache, key=lambda key: cache[key][0])
+            cache.pop(oldest_key, None)
+
+    cache[cache_key] = (mono_now, value)
 
 
 def _to_utc_datetime(timestamp: datetime | str) -> datetime:
@@ -346,8 +378,10 @@ def fetch_weather_for_catch(
     cache_key = (lat, lon, hour_key, endpoint)
     if use_cache:
         cached = _CATCH_WEATHER_CACHE.get(cache_key)
-        if cached is not None and (mono_now - cached[0]) < CONDITIONS_CACHE_TTL_SECONDS:
-            return dict(cached[1])
+        if cached is not None:
+            if (mono_now - cached[0]) < CONDITIONS_CACHE_TTL_SECONDS:
+                return dict(cached[1])
+            _CATCH_WEATHER_CACHE.pop(cache_key, None)
 
     start_date = (rounded_utc - timedelta(hours=6)).date().isoformat()
     end_date = rounded_utc.date().isoformat()
@@ -365,7 +399,13 @@ def fetch_weather_for_catch(
 
     snapshot = extract_weather_snapshot(series, target_utc)
     if snapshot is not None and use_cache:
-        _CATCH_WEATHER_CACHE[cache_key] = (mono_now, dict(snapshot))
+        _store_cache_entry(
+            _CATCH_WEATHER_CACHE,
+            cache_key,
+            mono_now,
+            dict(snapshot),
+            max_entries=MAX_WEATHER_CACHE_ENTRIES,
+        )
     return snapshot
 
 
@@ -387,8 +427,10 @@ def fetch_conditions_window(
 
     if use_cache:
         cached = _CONDITIONS_WINDOW_CACHE.get(cache_key)
-        if cached is not None and (mono_now - cached[0]) < CONDITIONS_CACHE_TTL_SECONDS:
-            return dict(cached[1])
+        if cached is not None:
+            if (mono_now - cached[0]) < CONDITIONS_CACHE_TTL_SECONDS:
+                return dict(cached[1])
+            _CONDITIONS_WINDOW_CACHE.pop(cache_key, None)
 
     query = urlencode(
         {
@@ -412,7 +454,13 @@ def fetch_conditions_window(
         return None
 
     if use_cache:
-        _CONDITIONS_WINDOW_CACHE[cache_key] = (mono_now, dict(series))
+        _store_cache_entry(
+            _CONDITIONS_WINDOW_CACHE,
+            cache_key,
+            mono_now,
+            dict(series),
+            max_entries=MAX_CONDITIONS_WINDOW_CACHE_ENTRIES,
+        )
     return series
 
 

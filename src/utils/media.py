@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shutil
+import threading
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -42,6 +43,10 @@ R2_SECRET_KEY_ENV = "R2_SECRET_ACCESS_KEY"
 R2_BUCKET_ENV = "R2_BUCKET_NAME"
 VALID_R2_SCHEMES = frozenset({"https", "http"})
 R2_TIMEOUT_SECONDS = 3
+_MAX_CACHED_R2_CLIENTS = 8
+
+_R2_CLIENT_CACHE_LOCK = threading.Lock()
+_R2_CLIENT_CACHE: dict[tuple[str, str, str, int], Any] = {}
 
 LOCAL_MEDIA_DIR = Path("data/media_local")
 DEMO_MAX_PHOTOS = 5
@@ -295,6 +300,44 @@ class LocalDiskMediaBackend:
             return False
 
 
+def clear_r2_client_cache() -> None:
+    """Clear the in-process cached boto3 R2 client pool (primarily for tests)."""
+    with _R2_CLIENT_CACHE_LOCK:
+        _R2_CLIENT_CACHE.clear()
+
+
+def _get_or_create_r2_client(config: R2Config, timeout_seconds: int) -> Any:
+    """Return a reusable boto3 S3 client keyed by endpoint, credentials, and timeout."""
+    cache_key = (
+        config.endpoint_url,
+        config.access_key_id,
+        config.secret_access_key,
+        int(timeout_seconds),
+    )
+    with _R2_CLIENT_CACHE_LOCK:
+        cached = _R2_CLIENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        client = boto3.client(
+            "s3",
+            endpoint_url=config.endpoint_url,
+            aws_access_key_id=config.access_key_id,
+            aws_secret_access_key=config.secret_access_key,
+            region_name="auto",
+            config=BotoConfig(
+                connect_timeout=timeout_seconds,
+                read_timeout=timeout_seconds,
+                retries={"max_attempts": 1},
+            ),
+        )
+        if len(_R2_CLIENT_CACHE) >= _MAX_CACHED_R2_CLIENTS:
+            oldest_key = next(iter(_R2_CLIENT_CACHE))
+            _R2_CLIENT_CACHE.pop(oldest_key, None)
+        _R2_CLIENT_CACHE[cache_key] = client
+        return client
+
+
 class R2MediaBackend:
     """Private Cloudflare R2 object storage backend via boto3 S3-compatible API."""
 
@@ -309,18 +352,7 @@ class R2MediaBackend:
         self._client = (
             s3_client
             if s3_client is not None
-            else boto3.client(
-                "s3",
-                endpoint_url=config.endpoint_url,
-                aws_access_key_id=config.access_key_id,
-                aws_secret_access_key=config.secret_access_key,
-                region_name="auto",
-                config=BotoConfig(
-                    connect_timeout=timeout_seconds,
-                    read_timeout=timeout_seconds,
-                    retries={"max_attempts": 1},
-                ),
-            )
+            else _get_or_create_r2_client(config, timeout_seconds)
         )
 
     def put_bytes(
