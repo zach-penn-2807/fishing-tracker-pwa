@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -11,8 +10,9 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+from src.utils.env_loader import DEFAULT_ENV_FILE, get_env_value
+
 OWNER_NOTIFY_NTFY_URL_ENV = "OWNER_NOTIFY_NTFY_URL"
-DEFAULT_ENV_FILE = Path(".env")
 DEFAULT_NOTIFY_TIMEOUT_SECONDS = 3.0
 VALID_NTFY_SCHEMES = frozenset({"https", "http"})
 
@@ -24,41 +24,6 @@ class NotificationConfig:
     """Validated ntfy.sh topic endpoint configuration."""
 
     ntfy_url: str
-
-
-def _is_running_under_pytest(environ: Mapping[str, str]) -> bool:
-    """Return True when executing inside a pytest run."""
-    return "PYTEST_CURRENT_TEST" in environ
-
-
-def _parse_env_file(env_file: Path) -> dict[str, str]:
-    """Parse simple KEY=VALUE pairs from a local .env file without extra dependencies."""
-    if not env_file.exists():
-        return {}
-
-    parsed: dict[str, str] = {}
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-
-        key, raw_value = line.split("=", 1)
-        key = key.strip()
-        value = raw_value.strip()
-        if len(value) >= 2 and (
-            (value.startswith('"') and value.endswith('"'))
-            or (value.startswith("'") and value.endswith("'"))
-        ):
-            value = value[1:-1]
-
-        if key:
-            parsed[key] = value
-
-    return parsed
 
 
 def is_valid_ntfy_url(url: str | None) -> bool:
@@ -81,15 +46,12 @@ def load_notification_config(
 
     Returns None if unset or malformed so notifications degrade safely without crashing.
     """
-    env_map = os.environ if environ is None else environ
-    raw_url = str(env_map.get(OWNER_NOTIFY_NTFY_URL_ENV, "")).strip()
-
-    use_dotenv = (
-        not _is_running_under_pytest(env_map) if allow_dotenv is None else allow_dotenv
+    raw_url = get_env_value(
+        OWNER_NOTIFY_NTFY_URL_ENV,
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
     )
-    if use_dotenv and env_file is not None and not raw_url:
-        dotenv_values = _parse_env_file(Path(env_file))
-        raw_url = dotenv_values.get(OWNER_NOTIFY_NTFY_URL_ENV, "").strip()
 
     if not is_valid_ntfy_url(raw_url):
         return None
