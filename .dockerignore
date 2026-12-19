@@ -30,3 +30,6 @@ cloudrun.env.yaml
 
 # Legacy ETL raw input, scripts, and outputs
 scripts/
+
+# Agent Instruction
+AGENTS.md
