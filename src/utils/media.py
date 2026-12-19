@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import os
 import shutil
+import threading
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -18,8 +18,8 @@ from botocore.config import Config as BotoConfig
 from botocore.exceptions import BotoCoreError, ClientError
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from src.database.config import DEFAULT_ENV_FILE
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, is_demo_db_path
+from src.utils.env_loader import DEFAULT_ENV_FILE, get_env_values
 
 # Register native Apple HEIC/HEIF decoding with Pillow on module import.
 pillow_heif.register_heif_opener()
@@ -43,6 +43,10 @@ R2_SECRET_KEY_ENV = "R2_SECRET_ACCESS_KEY"
 R2_BUCKET_ENV = "R2_BUCKET_NAME"
 VALID_R2_SCHEMES = frozenset({"https", "http"})
 R2_TIMEOUT_SECONDS = 3
+_MAX_CACHED_R2_CLIENTS = 8
+
+_R2_CLIENT_CACHE_LOCK = threading.Lock()
+_R2_CLIENT_CACHE: dict[tuple[str, str, str, int], Any] = {}
 
 LOCAL_MEDIA_DIR = Path("data/media_local")
 DEMO_MAX_PHOTOS = 5
@@ -174,39 +178,6 @@ def process_catch_image(
 # --- R2 Configuration Loader ---
 
 
-def _is_running_under_pytest(environ: Mapping[str, str]) -> bool:
-    return "PYTEST_CURRENT_TEST" in environ
-
-
-def _parse_env_file(env_file: Path) -> dict[str, str]:
-    if not env_file.exists():
-        return {}
-
-    parsed: dict[str, str] = {}
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-
-        key, raw_value = line.split("=", 1)
-        key = key.strip()
-        value = raw_value.strip()
-        if len(value) >= 2 and (
-            (value.startswith('"') and value.endswith('"'))
-            or (value.startswith("'") and value.endswith("'"))
-        ):
-            value = value[1:-1]
-
-        if key:
-            parsed[key] = value
-
-    return parsed
-
-
 def load_r2_config(
     environ: Mapping[str, str] | None = None,
     env_file: Path | str | None = DEFAULT_ENV_FILE,
@@ -222,22 +193,12 @@ def load_r2_config(
     Raises:
         ValueError: If credentials are partially configured or endpoint URL is invalid.
     """
-    env_map = os.environ if environ is None else environ
-    values = {
-        R2_ENDPOINT_ENV: str(env_map.get(R2_ENDPOINT_ENV, "")).strip(),
-        R2_ACCESS_KEY_ENV: str(env_map.get(R2_ACCESS_KEY_ENV, "")).strip(),
-        R2_SECRET_KEY_ENV: str(env_map.get(R2_SECRET_KEY_ENV, "")).strip(),
-        R2_BUCKET_ENV: str(env_map.get(R2_BUCKET_ENV, "")).strip(),
-    }
-
-    use_dotenv = (
-        not _is_running_under_pytest(env_map) if allow_dotenv is None else allow_dotenv
+    values = get_env_values(
+        (R2_ENDPOINT_ENV, R2_ACCESS_KEY_ENV, R2_SECRET_KEY_ENV, R2_BUCKET_ENV),
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
     )
-    if use_dotenv and env_file is not None and not all(values.values()):
-        dotenv_values = _parse_env_file(Path(env_file))
-        for key, current in values.items():
-            if not current:
-                values[key] = dotenv_values.get(key, "").strip()
 
     if not any(values.values()):
         return None
@@ -339,6 +300,44 @@ class LocalDiskMediaBackend:
             return False
 
 
+def clear_r2_client_cache() -> None:
+    """Clear the in-process cached boto3 R2 client pool (primarily for tests)."""
+    with _R2_CLIENT_CACHE_LOCK:
+        _R2_CLIENT_CACHE.clear()
+
+
+def _get_or_create_r2_client(config: R2Config, timeout_seconds: int) -> Any:
+    """Return a reusable boto3 S3 client keyed by endpoint, credentials, and timeout."""
+    cache_key = (
+        config.endpoint_url,
+        config.access_key_id,
+        config.secret_access_key,
+        int(timeout_seconds),
+    )
+    with _R2_CLIENT_CACHE_LOCK:
+        cached = _R2_CLIENT_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        client = boto3.client(
+            "s3",
+            endpoint_url=config.endpoint_url,
+            aws_access_key_id=config.access_key_id,
+            aws_secret_access_key=config.secret_access_key,
+            region_name="auto",
+            config=BotoConfig(
+                connect_timeout=timeout_seconds,
+                read_timeout=timeout_seconds,
+                retries={"max_attempts": 1},
+            ),
+        )
+        if len(_R2_CLIENT_CACHE) >= _MAX_CACHED_R2_CLIENTS:
+            oldest_key = next(iter(_R2_CLIENT_CACHE))
+            _R2_CLIENT_CACHE.pop(oldest_key, None)
+        _R2_CLIENT_CACHE[cache_key] = client
+        return client
+
+
 class R2MediaBackend:
     """Private Cloudflare R2 object storage backend via boto3 S3-compatible API."""
 
@@ -353,18 +352,7 @@ class R2MediaBackend:
         self._client = (
             s3_client
             if s3_client is not None
-            else boto3.client(
-                "s3",
-                endpoint_url=config.endpoint_url,
-                aws_access_key_id=config.access_key_id,
-                aws_secret_access_key=config.secret_access_key,
-                region_name="auto",
-                config=BotoConfig(
-                    connect_timeout=timeout_seconds,
-                    read_timeout=timeout_seconds,
-                    retries={"max_attempts": 1},
-                ),
-            )
+            else _get_or_create_r2_client(config, timeout_seconds)
         )
 
     def put_bytes(

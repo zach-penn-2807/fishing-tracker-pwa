@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import hmac
 import math
-import os
 import secrets
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
@@ -13,9 +12,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from src.utils.env_loader import DEFAULT_ENV_FILE, get_env_values
+
 PUBLIC_DEMO_ENV = "APP_PUBLIC_DEMO"
 LIVE_ACCESS_PIN_HASH_ENV = "LIVE_ACCESS_PIN_HASH"
-DEFAULT_ENV_FILE = Path(".env")
 
 OWNER_TOKEN_COOKIE_NAME = "fishing_owner_token"
 DEFAULT_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60  # 90 days
@@ -65,41 +65,6 @@ class UnlockResult:
     message: str
 
 
-def _is_running_under_pytest(environ: Mapping[str, str]) -> bool:
-    """Return True when executing inside a pytest run."""
-    return "PYTEST_CURRENT_TEST" in environ
-
-
-def _parse_env_file(env_file: Path) -> dict[str, str]:
-    """Parse simple KEY=VALUE pairs from a local .env file without extra dependencies."""
-    if not env_file.exists():
-        return {}
-
-    parsed: dict[str, str] = {}
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-
-        key, raw_value = line.split("=", 1)
-        key = key.strip()
-        value = raw_value.strip()
-        if len(value) >= 2 and (
-            (value.startswith('"') and value.endswith('"'))
-            or (value.startswith("'") and value.endswith("'"))
-        ):
-            value = value[1:-1]
-
-        if key:
-            parsed[key] = value
-
-    return parsed
-
-
 def _now_unix(now: datetime | None = None) -> float:
     """Return the current UTC Unix timestamp as a float."""
     current = datetime.now(UTC) if now is None else now
@@ -118,19 +83,14 @@ def load_auth_config(
 
     Automatically suppresses .env loading during pytest runs unless allow_dotenv=True.
     """
-    env_map = os.environ if environ is None else environ
-    raw_public_demo = str(env_map.get(PUBLIC_DEMO_ENV, "")).strip()
-    raw_pin_hash = str(env_map.get(LIVE_ACCESS_PIN_HASH_ENV, "")).strip()
-
-    use_dotenv = (
-        not _is_running_under_pytest(env_map) if allow_dotenv is None else allow_dotenv
+    values = get_env_values(
+        (PUBLIC_DEMO_ENV, LIVE_ACCESS_PIN_HASH_ENV),
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
     )
-    if use_dotenv and env_file is not None and (not raw_public_demo or not raw_pin_hash):
-        dotenv_values = _parse_env_file(Path(env_file))
-        if not raw_public_demo:
-            raw_public_demo = dotenv_values.get(PUBLIC_DEMO_ENV, "").strip()
-        if not raw_pin_hash:
-            raw_pin_hash = dotenv_values.get(LIVE_ACCESS_PIN_HASH_ENV, "").strip()
+    raw_public_demo = values[PUBLIC_DEMO_ENV]
+    raw_pin_hash = values[LIVE_ACCESS_PIN_HASH_ENV]
 
     public_demo_enabled = raw_public_demo.lower() in _TRUTHY_VALUES
     pin_hash = raw_pin_hash or None

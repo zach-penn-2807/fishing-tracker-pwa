@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -19,13 +18,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from src.utils.analytics import PRESSURE_TRENDS, RODS, UK_TIMEZONE
+from src.utils.env_loader import DEFAULT_ENV_FILE, get_env_values
 from src.utils.moon import MOON_PHASES
 from src.utils.weather import CARDINAL_DIRECTIONS
 
 GEMINI_API_KEY_ENV = "GEMINI_API_KEY"
 GEMINI_MODEL_ENV = "GEMINI_MODEL"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-DEFAULT_ENV_FILE = Path(".env")
 
 NLQ_TIMEOUT_SECONDS = 10.0
 NLQ_CACHE_TTL_SECONDS = 900.0
@@ -301,35 +300,6 @@ def clear_nlq_cache() -> None:
     _TRANSLATION_CACHE.clear()
 
 
-def _is_running_under_pytest(environ: Mapping[str, str]) -> bool:
-    return "PYTEST_CURRENT_TEST" in environ
-
-
-def _parse_env_file(env_file: Path) -> dict[str, str]:
-    if not env_file.exists():
-        return {}
-    parsed: dict[str, str] = {}
-    for raw_line in env_file.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        if "=" not in line:
-            continue
-        key, raw_value = line.split("=", 1)
-        key = key.strip()
-        value = raw_value.strip()
-        if len(value) >= 2 and (
-            (value.startswith('"') and value.endswith('"'))
-            or (value.startswith("'") and value.endswith("'"))
-        ):
-            value = value[1:-1]
-        if key:
-            parsed[key] = value
-    return parsed
-
-
 def load_gemini_config(
     environ: Mapping[str, str] | None = None,
     env_file: Path | str | None = DEFAULT_ENV_FILE,
@@ -337,17 +307,14 @@ def load_gemini_config(
     allow_dotenv: bool | None = None,
 ) -> GeminiConfig | None:
     """Load GEMINI_API_KEY and optional GEMINI_MODEL from env or local .env (suppressed in pytest)."""
-    env_map = os.environ if environ is None else environ
-    api_key = str(env_map.get(GEMINI_API_KEY_ENV, "")).strip()
-    model = str(env_map.get(GEMINI_MODEL_ENV, "")).strip()
-
-    use_dotenv = not _is_running_under_pytest(env_map) if allow_dotenv is None else allow_dotenv
-    if use_dotenv and env_file is not None and (not api_key or not model):
-        dotenv_values = _parse_env_file(Path(env_file))
-        if not api_key:
-            api_key = dotenv_values.get(GEMINI_API_KEY_ENV, "").strip()
-        if not model:
-            model = dotenv_values.get(GEMINI_MODEL_ENV, "").strip()
+    values = get_env_values(
+        (GEMINI_API_KEY_ENV, GEMINI_MODEL_ENV),
+        environ=environ,
+        env_file=env_file,
+        allow_dotenv=allow_dotenv,
+    )
+    api_key = values[GEMINI_API_KEY_ENV]
+    model = values[GEMINI_MODEL_ENV]
 
     if not api_key:
         return None

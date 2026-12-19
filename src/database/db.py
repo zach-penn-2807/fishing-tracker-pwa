@@ -1,37 +1,29 @@
 from __future__ import annotations
 
-import sqlite3
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from src.database.connection import (
-    LibSQLConnectionAdapter,
     is_schema_initialized,
     mark_schema_initialized,
     open_connection,
 )
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, assert_not_live_db
+from src.database.schema import (
+    CATCHES_V21_COLUMNS as CATCHES_V21_COLUMNS,
+)
+from src.database.schema import (
+    DBConnection,
+    ensure_v21_schema,
+)
 from src.utils.moon import calculate_moon_details
 
 DB_PATH = LIVE_DB_PATH
 
 VALID_CARP_TYPES = ("Mirror", "Common")
 VALID_RODS = ("Left", "Middle", "Right")
-
-CATCHES_V21_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("bait", "TEXT"),
-    ("rig", "TEXT"),
-    ("air_pressure_hpa", "REAL"),
-    ("pressure_trend", "TEXT"),
-    ("wind_direction", "TEXT"),
-    ("wind_speed_mph", "REAL"),
-    ("temperature_c", "REAL"),
-    ("photo_key", "TEXT"),
-    ("moonrise_at", "TEXT"),
-    ("moonset_at", "TEXT"),
-)
 
 
 def _normalize_optional_text(value: str | None) -> str | None:
@@ -60,25 +52,10 @@ def _resolve_target_path(db_path: Path | str | None) -> Path:
 
 def get_connection(
     db_path: Path | str | None = None,
-) -> sqlite3.Connection | LibSQLConnectionAdapter:
+) -> DBConnection:
     """Open a database connection routed to Turso (Live + configured) or local SQLite."""
     target = _resolve_target_path(db_path)
     return open_connection(target, live_db_path=LIVE_DB_PATH)
-
-
-def _migrate_catches_v21_columns(
-    conn: sqlite3.Connection | LibSQLConnectionAdapter,
-) -> None:
-    """Idempotently append any missing v2.1 nullable columns to the catches table."""
-    existing_columns = {
-        row["name"]
-        for row in conn.execute("PRAGMA table_info(catches);").fetchall()
-    }
-    for column_name, column_type in CATCHES_V21_COLUMNS:
-        if column_name not in existing_columns:
-            conn.execute(
-                f"ALTER TABLE catches ADD COLUMN {column_name} {column_type};"
-            )
 
 
 def init_db(db_path: Path | str | None = None, *, force: bool = False) -> None:
@@ -89,70 +66,7 @@ def init_db(db_path: Path | str | None = None, *, force: bool = False) -> None:
 
     with closing(get_connection(target)) as conn:
         with conn:
-            conn.executescript(
-                """
-                CREATE TABLE IF NOT EXISTS sessions (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    lake_name TEXT NOT NULL,
-                    start_time TEXT NOT NULL,
-                    end_time TEXT,
-                    notes TEXT
-                );
-
-                CREATE TABLE IF NOT EXISTS swim_stints (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id INTEGER NOT NULL,
-                    swim_name TEXT NOT NULL,
-                    started_at TEXT NOT NULL,
-                    ended_at TEXT,
-                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-                );
-
-                CREATE TABLE IF NOT EXISTS catches (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    session_id INTEGER NOT NULL,
-                    swim_stint_id INTEGER,
-                    lake_name TEXT NOT NULL,
-                    swim_name TEXT NOT NULL,
-                    carp_type TEXT NOT NULL CHECK (carp_type IN ('Mirror', 'Common')),
-                    rod TEXT NOT NULL CHECK (rod IN ('Left', 'Middle', 'Right')),
-                    weight_grams INTEGER NOT NULL CHECK (weight_grams > 0),
-                    caught_at TEXT NOT NULL,
-                    moon_illumination_pct REAL NOT NULL,
-                    moon_phase TEXT NOT NULL,
-                    description TEXT,
-                    notes TEXT,
-                    synced INTEGER NOT NULL DEFAULT 1,
-                    bait TEXT,
-                    rig TEXT,
-                    air_pressure_hpa REAL,
-                    pressure_trend TEXT,
-                    wind_direction TEXT,
-                    wind_speed_mph REAL,
-                    temperature_c REAL,
-                    photo_key TEXT,
-                    moonrise_at TEXT,
-                    moonset_at TEXT,
-                    FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE,
-                    FOREIGN KEY (swim_stint_id) REFERENCES swim_stints(id) ON DELETE SET NULL
-                );
-
-                CREATE TABLE IF NOT EXISTS lake_locations (
-                    lake TEXT PRIMARY KEY,
-                    latitude REAL NOT NULL,
-                    longitude REAL NOT NULL
-                );
-
-                CREATE INDEX IF NOT EXISTS idx_catches_lake_swim ON catches(lake_name, swim_name);
-                CREATE INDEX IF NOT EXISTS idx_catches_carp_rod ON catches(carp_type, rod);
-                CREATE INDEX IF NOT EXISTS idx_catches_weight ON catches(weight_grams);
-                CREATE INDEX IF NOT EXISTS idx_catches_moon ON catches(moon_phase);
-                """
-            )
-            _migrate_catches_v21_columns(conn)
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_catches_bait_rig ON catches(bait, rig);"
-            )
+            ensure_v21_schema(conn)
 
     mark_schema_initialized(target, live_db_path=LIVE_DB_PATH)
 
