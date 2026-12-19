@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -9,12 +8,12 @@ from pathlib import Path
 from typing import Any
 
 from src.database.connection import (
-    LibSQLConnectionAdapter,
     is_schema_initialized,
     mark_schema_initialized,
     open_connection,
 )
 from src.database.env import LIVE_DB_PATH
+from src.database.schema import DBConnection, ensure_v21_schema
 from src.utils.transfer import (
     CURRENT_FORMAT_VERSION,
     PreparedBundle,
@@ -23,73 +22,6 @@ from src.utils.transfer import (
 )
 
 DEFAULT_DB_PATH = LIVE_DB_PATH
-DBConnection = sqlite3.Connection | LibSQLConnectionAdapter
-
-_CATCHES_V21_COLUMNS: tuple[tuple[str, str], ...] = (
-    ("bait", "TEXT"),
-    ("rig", "TEXT"),
-    ("air_pressure_hpa", "REAL"),
-    ("pressure_trend", "TEXT"),
-    ("wind_direction", "TEXT"),
-    ("wind_speed_mph", "REAL"),
-    ("temperature_c", "REAL"),
-    ("photo_key", "TEXT"),
-    ("moonrise_at", "TEXT"),
-    ("moonset_at", "TEXT"),
-)
-
-SCHEMA_SQL = """
-PRAGMA foreign_keys = ON;
-
-CREATE TABLE IF NOT EXISTS sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    lake_name TEXT NOT NULL,
-    start_time TEXT NOT NULL,
-    end_time TEXT,
-    notes TEXT DEFAULT ''
-);
-
-CREATE TABLE IF NOT EXISTS swim_stints (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    swim_name TEXT NOT NULL,
-    started_at TEXT NOT NULL,
-    ended_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS catches (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
-    swim_stint_id INTEGER REFERENCES swim_stints(id) ON DELETE SET NULL,
-    lake_name TEXT NOT NULL,
-    swim_name TEXT NOT NULL,
-    carp_type TEXT NOT NULL CHECK (carp_type IN ('Mirror', 'Common')),
-    rod TEXT NOT NULL CHECK (rod IN ('Left', 'Middle', 'Right')),
-    weight_grams INTEGER NOT NULL,
-    caught_at TEXT NOT NULL,
-    moon_illumination_pct REAL NOT NULL,
-    moon_phase TEXT NOT NULL,
-    description TEXT DEFAULT '',
-    notes TEXT DEFAULT '',
-    synced INTEGER DEFAULT 1,
-    bait TEXT,
-    rig TEXT,
-    air_pressure_hpa REAL,
-    pressure_trend TEXT,
-    wind_direction TEXT,
-    wind_speed_mph REAL,
-    temperature_c REAL,
-    photo_key TEXT,
-    moonrise_at TEXT,
-    moonset_at TEXT
-);
-
-CREATE TABLE IF NOT EXISTS lake_locations (
-    lake TEXT PRIMARY KEY,
-    latitude REAL NOT NULL,
-    longitude REAL NOT NULL
-);
-"""
 
 
 @dataclass
@@ -122,29 +54,12 @@ class ImportReport:
     lake_locations_upserted: int = 0
 
 
-def _ensure_v21_columns(conn: DBConnection) -> None:
-    """Idempotently append any missing v2.1 columns when opening a legacy v2.0 DB."""
-    existing_columns = {
-        row["name"]
-        for row in conn.execute("PRAGMA table_info(catches);").fetchall()
-    }
-    for column_name, column_type in _CATCHES_V21_COLUMNS:
-        if column_name not in existing_columns:
-            conn.execute(
-                f"ALTER TABLE catches ADD COLUMN {column_name} {column_type};"
-            )
-
-
 def connect_db(db_path: str | Path = DEFAULT_DB_PATH) -> DBConnection:
     """Open a transfer DB connection routed to Turso (Live + configured) or local SQLite."""
     conn = open_connection(db_path, live_db_path=LIVE_DB_PATH)
     if not is_schema_initialized(db_path, live_db_path=LIVE_DB_PATH):
         with conn:
-            conn.executescript(SCHEMA_SQL)
-            _ensure_v21_columns(conn)
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_catches_bait_rig ON catches(bait, rig);"
-            )
+            ensure_v21_schema(conn)
         mark_schema_initialized(db_path, live_db_path=LIVE_DB_PATH)
     return conn
 
@@ -212,7 +127,7 @@ def preview_import_bundle(
 
 
 def _find_matching_session_id(
-    conn: sqlite3.Connection,
+    conn: DBConnection,
     lake_name: str,
     start_time: str,
     end_time: str | None,
@@ -239,7 +154,7 @@ def _find_matching_session_id(
 
 
 def _find_matching_stint_id(
-    conn: sqlite3.Connection,
+    conn: DBConnection,
     session_id: int,
     swim_name: str,
     started_at: str,
