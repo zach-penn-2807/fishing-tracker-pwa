@@ -32,6 +32,8 @@ from src.utils.nlq_engine import (
     execute_nlq_spec,
     run_nlq_preset,
 )
+from src.utils.offline_sync import sync_offline_queue
+from src.utils.weather import CatchEnvironment
 
 
 def _seed_mobile_query_fixture(db_path: Path) -> dict[str, int]:
@@ -392,4 +394,103 @@ def test_nlq_error_copy_is_layout_agnostic(tmp_path: Path) -> None:
     )
     assert engine_missing_cfg.error is not None
     assert "below" not in engine_missing_cfg.error.lower()
+
+
+def test_offline_sync_attaches_structured_catch_metadata_across_outcomes(tmp_path: Path) -> None:
+    db_path = tmp_path / "offline_struct.db"
+    init_db(db_path, force=True)
+    sid = start_session("Pit 2", "The Point", start_time="2026-12-14T18:00", db_path=db_path)
+    # Seed an existing catch so one queued event hits the 4-field duplicate guard
+    log_catch(
+        sid,
+        "Pit 2",
+        "The Point",
+        "Common",
+        "Right",
+        9979,
+        caught_at="2026-12-14T20:00",
+        db_path=db_path,
+    )
+
+    queue = [
+        {
+            "event_id": "evt_switch",
+            "type": "switch_swim",
+            "timestamp": "2026-12-14T19:00",
+            "swim_name": "Willows",
+        },
+        {
+            "event_id": "evt_synced_catch",
+            "type": "catch",
+            "timestamp": "2026-12-14T19:30",
+            "carp_type": "Mirror",
+            "weight_grams": 12701,
+            "rod": "Left",
+        },
+        {
+            "event_id": "evt_dup_catch",
+            "type": "catch",
+            "timestamp": "2026-12-14T20:00",
+            "carp_type": "Common",
+            "weight_grams": 9979,
+            "rod": "Right",
+        },
+        {
+            "event_id": "evt_fail_runtime",
+            "type": "catch",
+            "timestamp": "2026-12-14T20:30",
+            "carp_type": "Mirror",
+            "weight_grams": 0,  # Invalid non-positive weight -> weight_grams=None on failure
+            "rod": "Middle",
+        },
+        {
+            "event_id": "evt_fail_early_ts",
+            "type": "catch",
+            "timestamp": "not-a-timestamp",
+            "carp_type": "Common",
+            "weight_grams": 11340,
+            "rod": "Left",
+        },
+    ]
+
+    report = sync_offline_queue(
+        queue,
+        db_path=db_path,
+        enrich_fn=lambda *_a, **_kw: CatchEnvironment(),
+    )
+
+    assert report.synced_count == 2
+    assert report.duplicate_count == 1
+    assert report.failed_count == 2
+
+    by_synced_id = {item.event_id: item for item in report.synced}
+    # Non-catch event keeps structured catch fields as None
+    assert by_synced_id["evt_switch"].carp_type is None
+    assert by_synced_id["evt_switch"].weight_grams is None
+    assert by_synced_id["evt_switch"].rod is None
+
+    # Synced catch carries structured fields alongside backwards-compatible label
+    synced_catch = by_synced_id["evt_synced_catch"]
+    assert synced_catch.carp_type == "Mirror"
+    assert synced_catch.weight_grams == 12701
+    assert synced_catch.rod == "Left"
+    assert "12701g" in synced_catch.label
+
+    # Duplicate catch carries structured fields too
+    dup_catch = report.skipped_duplicates[0]
+    assert dup_catch.carp_type == "Common"
+    assert dup_catch.weight_grams == 9979
+    assert dup_catch.rod == "Right"
+
+    # Failed catches carry best-effort structured metadata (None when weight_grams <= 0)
+    by_failed_id = {item.event_id: item for item in report.failed}
+    runtime_fail = by_failed_id["evt_fail_runtime"]
+    assert runtime_fail.carp_type == "Mirror"
+    assert runtime_fail.weight_grams is None
+    assert runtime_fail.rod == "Middle"
+
+    early_fail = by_failed_id["evt_fail_early_ts"]
+    assert early_fail.carp_type == "Common"
+    assert early_fail.weight_grams == 11340
+    assert early_fail.rod == "Left"
 

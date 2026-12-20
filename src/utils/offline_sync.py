@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -45,6 +45,9 @@ class SyncedEventSummary:
     label: str
     timestamp: str
     weather_enriched: bool = False
+    carp_type: str | None = None
+    weight_grams: int | None = None
+    rod: str | None = None
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,9 @@ class FailedEventSummary:
     event_type: str
     label: str
     reason: str
+    carp_type: str | None = None
+    weight_grams: int | None = None
+    rod: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +99,26 @@ def _clean_text(value: Any) -> str:
 def _clean_optional_text(value: Any) -> str | None:
     cleaned = _clean_text(value)
     return cleaned if cleaned else None
+
+
+def _extract_catch_metadata(
+    event: Mapping[str, Any],
+) -> tuple[str | None, int | None, str | None]:
+    """Best-effort extract (carp_type, weight_grams, rod) for catch events."""
+    if _clean_text(event.get("type")) != "catch":
+        return None, None, None
+    carp_type = _clean_optional_text(event.get("carp_type"))
+    rod = _clean_optional_text(event.get("rod"))
+    raw_weight = event.get("weight_grams")
+    weight_grams: int | None = None
+    if raw_weight is not None and not isinstance(raw_weight, bool):
+        try:
+            parsed_weight = int(raw_weight)
+        except (TypeError, ValueError):
+            parsed_weight = 0
+        if parsed_weight > 0:
+            weight_grams = parsed_weight
+    return carp_type, weight_grams, rod
 
 
 def _to_sort_key_utc(dt: datetime) -> datetime:
@@ -180,6 +206,7 @@ def _partition_and_sort_events(
         event_id = _clean_text(item.get("event_id"))
         event_type = _clean_text(item.get("type"))
         label = _build_event_label(item)
+        carp_type, weight_grams, rod = _extract_catch_metadata(item)
 
         if not event_id:
             early_failures.append(
@@ -188,6 +215,9 @@ def _partition_and_sort_events(
                     event_type=event_type or "unknown",
                     label=label,
                     reason="Missing required event_id.",
+                    carp_type=carp_type,
+                    weight_grams=weight_grams,
+                    rod=rod,
                 )
             )
             continue
@@ -212,6 +242,9 @@ def _partition_and_sort_events(
                     event_type=event_type,
                     label=label,
                     reason=f"Invalid or missing timestamp ({ts_str!r}).",
+                    carp_type=carp_type,
+                    weight_grams=weight_grams,
+                    rod=rod,
                 )
             )
             continue
@@ -384,6 +417,9 @@ def _replay_catch(
                 event_type="catch",
                 label=label,
                 timestamp=ts,
+                carp_type=carp_type,
+                weight_grams=weight_grams,
+                rod=rod,
             ),
             True,
         )
@@ -474,6 +510,9 @@ def _replay_catch(
             label=label,
             timestamp=ts,
             weather_enriched=weather_enriched,
+            carp_type=carp_type,
+            weight_grams=weight_grams,
+            rod=rod,
         ),
         False,
     )
@@ -560,12 +599,16 @@ def sync_offline_queue(
             else:
                 raise ValueError(f"Unsupported event type '{event_type}'.")
         except Exception as exc:
+            carp_type, weight_grams, rod = _extract_catch_metadata(event)
             failed.append(
                 FailedEventSummary(
                     event_id=event_id,
                     event_type=event_type or "unknown",
                     label=_build_event_label(event),
                     reason=str(exc),
+                    carp_type=carp_type,
+                    weight_grams=weight_grams,
+                    rod=rod,
                 )
             )
             continue
