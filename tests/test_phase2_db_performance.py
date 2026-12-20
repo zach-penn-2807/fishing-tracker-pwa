@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from src.database import connection, db, transfer_db
-from src.utils import weather
+from src.utils import offline_sync, weather
 
 
 class _SpyConnection:
@@ -552,3 +552,106 @@ def test_backfill_missing_environment_commits_all_updates_in_one_connection(
     assert first_moon is not None
     assert first_moon["air_pressure_hpa"] == 1016.0
     assert first_moon["moonrise_at"] is not None
+
+
+def test_offline_context_snapshot_runs_in_o1_connections_across_five_lakes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "offline_o1.db"
+    db.init_db(db_path, force=True)
+
+    for idx in range(4):
+        lake = f"Lake {idx + 1}"
+        sid = db.start_session(
+            lake,
+            f"Peg {idx + 1}A",
+            start_time=f"2026-06-0{idx + 1}T08:00",
+            db_path=db_path,
+        )
+        db.switch_swim(sid, f"Peg {idx + 1}B", switched_at=f"2026-06-0{idx + 1}T12:00", db_path=db_path)
+        db.log_catch(
+            sid,
+            lake,
+            f"Peg {idx + 1}A",
+            "Mirror",
+            "Left",
+            10000 + idx * 500,
+            caught_at=f"2026-06-0{idx + 1}T10:00",
+            db_path=db_path,
+            bait=f"Bait {idx + 1}",
+            rig=f"Rig {idx + 1}",
+        )
+        db.end_session(sid, end_time=f"2026-06-0{idx + 1}T18:00", db_path=db_path)
+
+    # 5th lake: active session with its stint deleted -> 0 swims, still included as []
+    s5 = db.start_session("Lake 5 Empty", "Temp", start_time="2026-06-10T08:00", db_path=db_path)
+    temp_stint = db.get_session_stints(s5, db_path=db_path)[0]["id"]
+    db.delete_swim_stint(temp_stint, db_path=db_path)
+
+    spy = _ConnectionSpy(monkeypatch)
+    snapshot = offline_sync.build_offline_context_snapshot(
+        db_path=db_path,
+        primary_unit="lb",
+        now=datetime(2026, 6, 10, 9, 0, tzinfo=UTC),
+    )
+
+    # 2 connections total (get_active_session + get_tackle_options) regardless of 5 lakes (was 10!)
+    assert spy.open_count == 2
+    assert len(snapshot["known_lakes"]) == 5
+    assert snapshot["known_swims_by_lake"]["Lake 5 Empty"] == []
+    assert snapshot["known_swims_by_lake"]["Lake 1"] == ["Peg 1A", "Peg 1B"]
+    assert len(snapshot["all_swims"]) == 8
+    assert snapshot["known_baits"] == ["Bait 1", "Bait 2", "Bait 3", "Bait 4"]
+    assert snapshot["known_rigs"] == ["Rig 1", "Rig 2", "Rig 3", "Rig 4"]
+    assert snapshot["active_session"] is not None
+    assert snapshot["active_session"]["lake_name"] == "Lake 5 Empty"
+
+
+def test_sync_offline_queue_uses_lightweight_match_keys_and_memoizes_lake_locations(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db_path = tmp_path / "offline_sync_perf.db"
+    db.init_db(db_path, force=True)
+    db.upsert_lake_location("Pit 2", 52.04, -0.76, db_path=db_path)
+    db.start_session("Pit 2", "Point", start_time="2026-06-10T08:00", db_path=db_path)
+
+    queue = [
+        {
+            "event_id": f"evt_c{i}",
+            "type": "catch",
+            "timestamp": f"2026-06-10T{9 + i:02d}:00",
+            "lake_name": "Pit 2",
+            "swim_name": "Point",
+            "carp_type": "Mirror",
+            "weight_grams": 10000 + i * 250,
+            "rod": "Left",
+        }
+        for i in range(3)
+    ]
+
+    def fake_enrich(*_args: Any, **_kwargs: Any) -> weather.CatchEnvironment:
+        return weather.CatchEnvironment(
+            air_pressure_hpa=1012.0,
+            pressure_trend="Steady",
+            wind_direction="SW",
+            wind_speed_mph=9.0,
+            temperature_c=17.0,
+            moonrise_at="2026-06-10T21:00:00Z",
+            moonset_at="2026-06-10T05:00:00Z",
+            weather_fetched=True,
+            moon_fetched=True,
+        )
+
+    spy = _ConnectionSpy(monkeypatch)
+    report = offline_sync.sync_offline_queue(queue, db_path=db_path, enrich_fn=fake_enrich)
+
+    assert report.synced_count == 3
+    assert report.failed_count == 0
+    # Duplicate key load used lightweight 4-column query, never SELECT * FROM catches
+    assert not any("SELECT * FROM catches" in sql for sql in spy.executed_sql)
+    assert any("SELECT caught_at, weight_grams, carp_type, rod FROM catches" in sql for sql in spy.executed_sql)
+    # Lake location queried only once across all 3 catches on Pit 2
+    loc_queries = [sql for sql in spy.executed_sql if "FROM lake_locations" in sql]
+    assert len(loc_queries) == 1

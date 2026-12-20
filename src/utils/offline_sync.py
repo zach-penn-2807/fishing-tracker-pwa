@@ -14,13 +14,10 @@ from src.database.db import (
     end_session,
     find_stint_for_timestamp,
     get_active_session,
-    get_known_baits,
-    get_known_lakes,
-    get_known_rigs,
+    get_catch_match_keys,
     get_lake_location,
-    get_swims_for_lake,
+    get_tackle_options,
     log_catch,
-    query_catches,
     start_session,
     switch_swim,
 )
@@ -134,12 +131,7 @@ def build_offline_context_snapshot(
 ) -> dict[str, Any]:
     """Build a lightweight read-only snapshot of active session & tackle options for offline.html."""
     active = get_active_session(db_path=db_path)
-    known_lakes = get_known_lakes(db_path=db_path)
-    all_swims = get_swims_for_lake(db_path=db_path)
-    swims_by_lake = {
-        lake: get_swims_for_lake(lake_name=lake, db_path=db_path)
-        for lake in known_lakes
-    }
+    tackle = get_tackle_options(db_path=db_path)
 
     active_payload: dict[str, Any] | None = None
     if active is not None:
@@ -156,11 +148,11 @@ def build_offline_context_snapshot(
 
     return {
         "active_session": active_payload,
-        "known_lakes": known_lakes,
-        "known_swims_by_lake": swims_by_lake,
-        "all_swims": all_swims,
-        "known_baits": get_known_baits(db_path=db_path),
-        "known_rigs": get_known_rigs(db_path=db_path),
+        "known_lakes": tackle["lakes"],
+        "known_swims_by_lake": tackle["swims_by_lake"],
+        "all_swims": tackle["all_swims"],
+        "known_baits": tackle["baits"],
+        "known_rigs": tackle["rigs"],
         "primary_unit": unit,
         "updated_at": stamp,
     }
@@ -357,6 +349,7 @@ def _replay_catch(
     timeout: float,
     opener: UrlOpener | None,
     enrich_fn: Callable[..., Any],
+    location_cache: dict[str, dict[str, Any] | None] | None = None,
 ) -> tuple[SyncedEventSummary, bool]:
     carp_type = _clean_text(event.get("carp_type"))
     rod = _clean_text(event.get("rod"))
@@ -435,7 +428,13 @@ def _replay_catch(
         swim_stint_id = int(active_stint["id"]) if active_stint else None
         swim_name = str(active_stint["swim_name"]) if active_stint else target_swim
 
-    location = get_lake_location(lake_name, db_path=db_path)
+    lake_key = lake_name.strip().casefold()
+    if location_cache is not None and lake_key in location_cache:
+        location = location_cache[lake_key]
+    else:
+        location = get_lake_location(lake_name, db_path=db_path)
+        if location_cache is not None:
+            location_cache[lake_key] = location
     env_kwargs: dict[str, Any] = {}
     weather_enriched = False
     if location is not None:
@@ -528,10 +527,8 @@ def sync_offline_queue(
         return OfflineSyncReport()
 
     ordered_events, failed = _partition_and_sort_events(raw_events)
-    existing_match_keys = {
-        make_catch_match_key(catch)
-        for catch in query_catches(db_path=db_path)
-    }
+    existing_match_keys = get_catch_match_keys(db_path=db_path)
+    location_cache: dict[str, dict[str, Any] | None] = {}
 
     synced: list[SyncedEventSummary] = []
     skipped_duplicates: list[SyncedEventSummary] = []
@@ -556,6 +553,7 @@ def sync_offline_queue(
                     timeout=timeout,
                     opener=opener,
                     enrich_fn=enrich_fn,
+                    location_cache=location_cache,
                 )
             elif event_type == "end_session":
                 summary, was_duplicate = _replay_end_session(event_id, ts, db_path)
