@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from src.database import connection, db, transfer_db
-from src.utils import offline_sync, weather
+from src.utils import nlq, nlq_engine, offline_sync, weather
 
 
 class _SpyConnection:
@@ -655,3 +655,156 @@ def test_sync_offline_queue_uses_lightweight_match_keys_and_memoizes_lake_locati
     # Lake location queried only once across all 3 catches on Pit 2
     loc_queries = [sql for sql in spy.executed_sql if "FROM lake_locations" in sql]
     assert len(loc_queries) == 1
+
+
+def test_ask_logbook_cache_fast_path_skips_vocabulary_reads_and_respects_scopes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    nlq.clear_nlq_cache()
+    db_path = tmp_path / "nlq_perf.db"
+    db.init_db(db_path, force=True)
+
+    sid = db.start_session("Pit 2", "Point", start_time="2026-06-01T08:00", db_path=db_path)
+    db.log_catch(
+        sid,
+        "Pit 2",
+        "Point",
+        "Mirror",
+        "Left",
+        11340,
+        caught_at="2026-06-01T10:00",
+        db_path=db_path,
+        bait="Mainline Cell 15mm",
+        rig="Ronnie Rig",
+    )
+    db.end_session(sid, end_time="2026-06-01T18:00", db_path=db_path)
+
+    cfg = nlq.GeminiConfig(api_key="fake-key", model="gemini-3.5-flash-lite")
+    llm_calls = 0
+
+    def fake_caller(
+        _cfg: nlq.GeminiConfig,
+        _sys: str,
+        _prompt: str,
+        _timeout: float,
+    ) -> dict[str, Any]:
+        nonlocal llm_calls
+        llm_calls += 1
+        return {
+            "is_supported": True,
+            "carp_type": "Mirror",
+            "aggregation_intent": "summary",
+            "recommended_chart": "weight_distribution",
+        }
+
+    vocab_calls = 0
+    real_load_vocab = nlq_engine.load_nlq_vocabulary
+
+    def counting_load_vocab(*, db_path: Path | str | None, scope_id: str) -> nlq.NLQVocabulary:
+        nonlocal vocab_calls
+        vocab_calls += 1
+        return real_load_vocab(db_path=db_path, scope_id=scope_id)
+
+    monkeypatch.setattr(nlq_engine, "load_nlq_vocabulary", counting_load_vocab)
+    spy = _ConnectionSpy(monkeypatch)
+
+    # 1. Blank question and unconfigured Gemini open 0 DB connections
+    blank_res = nlq_engine.ask_logbook(
+        "   ",
+        db_path=db_path,
+        scope_id="scope_a",
+        config=cfg,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert blank_res.error_code == "empty_question"
+    assert spy.open_count == 0
+
+    unconfigured_res = nlq_engine.ask_logbook(
+        "Best mirrors?",
+        db_path=db_path,
+        scope_id="scope_a",
+        config=None,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert unconfigured_res.error_code == "not_configured"
+    assert spy.open_count == 0
+    assert vocab_calls == 0
+
+    # 2. First call (cache miss): 1 vocab connection + 1 catch query (catch-level filter -> effort_safe=False)
+    first_res = nlq_engine.ask_logbook(
+        "Show my mirror catches",
+        db_path=db_path,
+        scope_id="scope_a",
+        config=cfg,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert first_res.from_cache is False
+    assert first_res.total_matched == 1
+    assert vocab_calls == 1
+    assert llm_calls == 1
+    assert spy.open_count == 2  # 1 for get_tackle_options + 1 for query_catches
+
+    # Log a second mirror so we prove cached translation still executes against fresh DB rows
+    db.log_catch(
+        sid,
+        "Pit 2",
+        "Point",
+        "Mirror",
+        "Right",
+        13608,
+        caught_at="2026-06-01T14:00",
+        db_path=db_path,
+        bait="Krill",
+        rig="Blowback",
+    )
+
+    # 3. Cached repeat (different spacing/casing): 0 vocab DB queries, 0 LLM calls, fresh DB rows!
+    spy.reset()
+    cached_res = nlq_engine.ask_logbook(
+        "  show   MY mirror catches ",
+        db_path=db_path,
+        scope_id="scope_a",
+        config=cfg,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert cached_res.from_cache is True
+    assert cached_res.total_matched == 2
+    assert vocab_calls == 1  # Still 1 — skipped load_nlq_vocabulary completely!
+    assert llm_calls == 1
+    assert spy.open_count == 1  # Only query_catches ran!
+
+    # 4. Different scope_id does not reuse scope_a cache
+    spy.reset()
+    other_scope_res = nlq_engine.ask_logbook(
+        "Show my mirror catches",
+        db_path=db_path,
+        scope_id="scope_b",
+        config=cfg,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert other_scope_res.from_cache is False
+    assert vocab_calls == 2
+    assert llm_calls == 2
+    assert spy.open_count == 2
+
+    # 5. clear_nlq_cache() invalidates both vocab-hash and scope caches
+    nlq.clear_nlq_cache()
+    spy.reset()
+    after_clear_res = nlq_engine.ask_logbook(
+        "Show my mirror catches",
+        db_path=db_path,
+        scope_id="scope_a",
+        config=cfg,
+        today_uk="2026-06-02",
+        llm_caller=fake_caller,
+    )
+    assert after_clear_res.from_cache is False
+    assert vocab_calls == 3
+    assert llm_calls == 3
+    nlq.clear_nlq_cache()

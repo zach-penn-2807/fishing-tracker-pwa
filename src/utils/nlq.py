@@ -293,11 +293,29 @@ class NLQTranslationResult:
 
 
 _TRANSLATION_CACHE: dict[tuple[str, str, str], tuple[float, NLQQuerySpec]] = {}
+_SCOPE_TRANSLATION_CACHE: dict[tuple[str, str, str], tuple[float, NLQQuerySpec]] = {}
 
 
 def clear_nlq_cache() -> None:
-    """Clear the in-memory NLQ translation cache (used on tests and environment resets)."""
+    """Clear the in-memory NLQ translation caches (used on tests and environment resets)."""
     _TRANSLATION_CACHE.clear()
+    _SCOPE_TRANSLATION_CACHE.clear()
+
+
+def _normalize_question(question: str) -> str:
+    return " ".join(question.strip().casefold().split())
+
+
+def _store_cache_entry(
+    cache: dict[tuple[str, str, str], tuple[float, NLQQuerySpec]],
+    key: tuple[str, str, str],
+    now: float,
+    spec: NLQQuerySpec,
+) -> None:
+    if key not in cache and len(cache) >= NLQ_CACHE_MAX_ENTRIES:
+        oldest_key = min(cache, key=lambda k: cache[k][0])
+        cache.pop(oldest_key, None)
+    cache[key] = (now, spec)
 
 
 def load_gemini_config(
@@ -387,7 +405,7 @@ def _build_cache_key(
     vocabulary: NLQVocabulary,
     today_uk: str,
 ) -> tuple[str, str, str]:
-    normalized_q = " ".join(question.strip().casefold().split())
+    normalized_q = _normalize_question(question)
     vocab_blob = json.dumps(
         {
             "scope_id": vocabulary.scope_id,
@@ -400,6 +418,48 @@ def _build_cache_key(
     )
     vocab_hash = hashlib.sha256(vocab_blob.encode("utf-8")).hexdigest()[:16]
     return (normalized_q, vocab_hash, today_uk)
+
+
+def _build_scope_cache_key(
+    question: str,
+    scope_id: str,
+    today_uk: str,
+) -> tuple[str, str, str]:
+    return (_normalize_question(question), scope_id, today_uk)
+
+
+def lookup_cached_translation(
+    question: str,
+    scope_id: str,
+    *,
+    config: GeminiConfig | None = None,
+    today_uk: str | None = None,
+) -> NLQTranslationResult | None:
+    """Fast-path scope-isolated cache lookup requiring zero DB vocabulary reads."""
+    cleaned_q = question.strip()
+    if not cleaned_q:
+        return None
+
+    active_config = config if config is not None else load_gemini_config()
+    if active_config is None:
+        return None
+
+    uk_date = today_uk or datetime.now(UK_TIMEZONE).strftime("%Y-%m-%d")
+    scope_key = _build_scope_cache_key(cleaned_q, scope_id, uk_date)
+    now = time.monotonic()
+
+    cached = _SCOPE_TRANSLATION_CACHE.get(scope_key)
+    if cached is None:
+        return None
+    cached_at, cached_spec = cached
+    if (now - cached_at) <= NLQ_CACHE_TTL_SECONDS:
+        return NLQTranslationResult(
+            spec=cached_spec,
+            from_cache=True,
+            model_used=active_config.model,
+        )
+    _SCOPE_TRANSLATION_CACHE.pop(scope_key, None)
+    return None
 
 
 def _build_gemini_response_schema() -> dict[str, Any]:
@@ -525,11 +585,13 @@ def translate_question(
 
     uk_date = today_uk or datetime.now(UK_TIMEZONE).strftime("%Y-%m-%d")
     cache_key = _build_cache_key(cleaned_q, vocabulary, uk_date)
+    scope_key = _build_scope_cache_key(cleaned_q, vocabulary.scope_id, uk_date)
     now = time.monotonic()
 
     if use_cache and cache_key in _TRANSLATION_CACHE:
         cached_at, cached_spec = _TRANSLATION_CACHE[cache_key]
         if (now - cached_at) <= NLQ_CACHE_TTL_SECONDS:
+            _store_cache_entry(_SCOPE_TRANSLATION_CACHE, scope_key, cached_at, cached_spec)
             return NLQTranslationResult(
                 spec=cached_spec,
                 from_cache=True,
@@ -580,10 +642,8 @@ def translate_question(
         )
 
     if use_cache:
-        if len(_TRANSLATION_CACHE) >= NLQ_CACHE_MAX_ENTRIES:
-            oldest_key = min(_TRANSLATION_CACHE, key=lambda k: _TRANSLATION_CACHE[k][0])
-            _TRANSLATION_CACHE.pop(oldest_key, None)
-        _TRANSLATION_CACHE[cache_key] = (now, spec)
+        _store_cache_entry(_TRANSLATION_CACHE, cache_key, now, spec)
+        _store_cache_entry(_SCOPE_TRANSLATION_CACHE, scope_key, now, spec)
 
     return NLQTranslationResult(
         spec=spec,

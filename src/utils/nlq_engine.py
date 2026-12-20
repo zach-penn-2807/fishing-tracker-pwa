@@ -17,10 +17,7 @@ import plotly.graph_objects as go
 from src.database.db import (
     get_all_sessions,
     get_all_swim_stints,
-    get_known_baits,
-    get_known_lakes,
-    get_known_rigs,
-    get_swims_for_lake,
+    get_tackle_options,
     query_catches,
 )
 from src.ui.formatting import (
@@ -51,6 +48,8 @@ from src.utils.nlq import (
     NLQQuerySpec,
     NLQVocabulary,
     SortMetric,
+    load_gemini_config,
+    lookup_cached_translation,
     translate_question,
 )
 
@@ -171,13 +170,14 @@ def load_nlq_vocabulary(
     db_path: Path | str | None,
     scope_id: str,
 ) -> NLQVocabulary:
-    """Load privacy-safe vocabulary lists strictly from the explicitly provided db_path."""
+    """Load privacy-safe vocabulary lists strictly from the explicitly provided db_path in 1 conn."""
+    tackle = get_tackle_options(db_path=db_path)
     return NLQVocabulary(
         scope_id=scope_id,
-        lakes=tuple(get_known_lakes(db_path=db_path)),
-        swims=tuple(get_swims_for_lake(None, db_path=db_path)),
-        baits=tuple(get_known_baits(db_path=db_path)),
-        rigs=tuple(get_known_rigs(db_path=db_path)),
+        lakes=tuple(tackle["lakes"]),
+        swims=tuple(tackle["all_swims"]),
+        baits=tuple(tackle["baits"]),
+        rigs=tuple(tackle["rigs"]),
     )
 
 
@@ -626,19 +626,70 @@ def ask_logbook(
     llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
     | None = None,
 ) -> NLQExecutionResult:
-    """End-to-end NLQ pipeline: load scoped vocabulary -> translate -> execute deterministically."""
-    vocabulary = load_nlq_vocabulary(db_path=db_path, scope_id=scope_id)
-    translation = translate_question(
-        question,
-        vocabulary,
-        config=config,
-        today_uk=today_uk,
-        use_cache=use_cache,
-        llm_caller=llm_caller,
+    """End-to-end NLQ pipeline: fast-path cache -> scoped vocabulary -> translate -> execute."""
+    cleaned_q = question.strip()
+    if not cleaned_q:
+        empty_msg = "Please type a question about your fishing logbook."
+        return NLQExecutionResult(
+            question="",
+            source="ai",
+            spec=None,
+            is_supported=False,
+            answer=empty_msg,
+            filter_pills=(),
+            matched_catches=(),
+            total_matched=0,
+            effort_safe=False,
+            figure=None,
+            from_cache=False,
+            error=empty_msg,
+            error_code="empty_question",
+        )
+
+    active_config = config if config is not None else load_gemini_config()
+    if active_config is None:
+        not_configured_msg = (
+            "AI search is not configured right now. Use the instant preset buttons below instead."
+        )
+        return NLQExecutionResult(
+            question=cleaned_q,
+            source="ai",
+            spec=None,
+            is_supported=False,
+            answer=not_configured_msg,
+            filter_pills=(),
+            matched_catches=(),
+            total_matched=0,
+            effort_safe=False,
+            figure=None,
+            from_cache=False,
+            error=not_configured_msg,
+            error_code="not_configured",
+        )
+
+    translation = (
+        lookup_cached_translation(
+            cleaned_q,
+            scope_id,
+            config=active_config,
+            today_uk=today_uk,
+        )
+        if use_cache
+        else None
     )
+    if translation is None:
+        vocabulary = load_nlq_vocabulary(db_path=db_path, scope_id=scope_id)
+        translation = translate_question(
+            cleaned_q,
+            vocabulary,
+            config=active_config,
+            today_uk=today_uk,
+            use_cache=use_cache,
+            llm_caller=llm_caller,
+        )
     if translation.error or translation.spec is None:
         return NLQExecutionResult(
-            question=question.strip(),
+            question=cleaned_q,
             source="ai",
             spec=None,
             is_supported=False,
@@ -657,7 +708,7 @@ def ask_logbook(
         translation.spec,
         db_path=db_path,
         primary_unit=primary_unit,
-        question=question.strip(),
+        question=cleaned_q,
         source="ai",
         from_cache=translation.from_cache,
     )
