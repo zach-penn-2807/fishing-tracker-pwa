@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,20 @@ DB_PATH = LIVE_DB_PATH
 
 VALID_CARP_TYPES = ("Mirror", "Common")
 VALID_RODS = ("Left", "Middle", "Right")
+
+_ENVIRONMENT_FLOAT_COLUMNS: frozenset[str] = frozenset(
+    {"air_pressure_hpa", "wind_speed_mph", "temperature_c"}
+)
+_ENVIRONMENT_UPDATE_COLUMNS: tuple[str, ...] = (
+    "air_pressure_hpa",
+    "pressure_trend",
+    "wind_direction",
+    "wind_speed_mph",
+    "temperature_c",
+    "moonrise_at",
+    "moonset_at",
+)
+_ENVIRONMENT_UPDATE_COLUMN_SET: frozenset[str] = frozenset(_ENVIRONMENT_UPDATE_COLUMNS)
 
 
 def _normalize_optional_text(value: str | None) -> str | None:
@@ -274,10 +289,9 @@ def update_session(
             )
             if cur.rowcount == 0:
                 raise LookupError(f"Session {session_id} not found.")
-
-    updated = get_session_by_id(session_id, db_path=db_path)
-    assert updated is not None
-    return updated
+            row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            assert row is not None
+            return dict(row)
 
 
 def delete_session(
@@ -334,10 +348,9 @@ def update_swim_stint(
             )
             if cur.rowcount == 0:
                 raise LookupError(f"Swim stint {stint_id} not found.")
-
-    updated = get_stint_by_id(stint_id, db_path=db_path)
-    assert updated is not None
-    return updated
+            row = conn.execute("SELECT * FROM swim_stints WHERE id = ?", (stint_id,)).fetchone()
+            assert row is not None
+            return dict(row)
 
 
 def delete_swim_stint(
@@ -573,65 +586,71 @@ def update_catch(
     if not clean_swim:
         raise ValueError("Swim name cannot be empty.")
 
-    existing = get_catch_by_id(catch_id, db_path=db_path)
-    if not existing:
-        raise LookupError(f"Catch {catch_id} not found.")
-
-    timestamp_changed = caught_at != existing["caught_at"]
-    if timestamp_changed:
-        moon_info = calculate_moon_details(datetime.fromisoformat(caught_at))
-        moon_illum = float(moon_info["illumination_pct"])
-        moon_phase = str(moon_info["phase_name"])
-    else:
-        moon_illum = float(existing["moon_illumination_pct"])
-        moon_phase = str(existing["moon_phase"])
-
-    target_stint_id = existing["swim_stint_id"] if swim_stint_id is ... else swim_stint_id
-    target_bait = existing["bait"] if bait is ... else _normalize_optional_text(bait)
-    target_rig = existing["rig"] if rig is ... else _normalize_optional_text(rig)
-    target_pressure = (
-        existing["air_pressure_hpa"]
-        if air_pressure_hpa is ...
-        else (float(air_pressure_hpa) if air_pressure_hpa is not None else None)
-    )
-    target_pressure_trend = (
-        existing["pressure_trend"]
-        if pressure_trend is ...
-        else _normalize_optional_text(pressure_trend)
-    )
-    target_wind_dir = (
-        existing["wind_direction"]
-        if wind_direction is ...
-        else _normalize_optional_text(wind_direction)
-    )
-    target_wind_speed = (
-        existing["wind_speed_mph"]
-        if wind_speed_mph is ...
-        else (float(wind_speed_mph) if wind_speed_mph is not None else None)
-    )
-    target_temp = (
-        existing["temperature_c"]
-        if temperature_c is ...
-        else (float(temperature_c) if temperature_c is not None else None)
-    )
-    target_photo_key = (
-        existing["photo_key"]
-        if photo_key is ...
-        else _normalize_optional_text(photo_key)
-    )
-    target_moonrise = (
-        existing["moonrise_at"]
-        if moonrise_at is ...
-        else _normalize_optional_text(moonrise_at)
-    )
-    target_moonset = (
-        existing["moonset_at"]
-        if moonset_at is ...
-        else _normalize_optional_text(moonset_at)
-    )
-
     with closing(get_connection(db_path)) as conn:
         with conn:
+            existing_row = conn.execute(
+                "SELECT * FROM catches WHERE id = ?",
+                (catch_id,),
+            ).fetchone()
+            if not existing_row:
+                raise LookupError(f"Catch {catch_id} not found.")
+            existing = dict(existing_row)
+
+            timestamp_changed = caught_at != existing["caught_at"]
+            if timestamp_changed:
+                moon_info = calculate_moon_details(datetime.fromisoformat(caught_at))
+                moon_illum = float(moon_info["illumination_pct"])
+                moon_phase = str(moon_info["phase_name"])
+            else:
+                moon_illum = float(existing["moon_illumination_pct"])
+                moon_phase = str(existing["moon_phase"])
+
+            target_stint_id = (
+                existing["swim_stint_id"] if swim_stint_id is ... else swim_stint_id
+            )
+            target_bait = existing["bait"] if bait is ... else _normalize_optional_text(bait)
+            target_rig = existing["rig"] if rig is ... else _normalize_optional_text(rig)
+            target_pressure = (
+                existing["air_pressure_hpa"]
+                if air_pressure_hpa is ...
+                else (float(air_pressure_hpa) if air_pressure_hpa is not None else None)
+            )
+            target_pressure_trend = (
+                existing["pressure_trend"]
+                if pressure_trend is ...
+                else _normalize_optional_text(pressure_trend)
+            )
+            target_wind_dir = (
+                existing["wind_direction"]
+                if wind_direction is ...
+                else _normalize_optional_text(wind_direction)
+            )
+            target_wind_speed = (
+                existing["wind_speed_mph"]
+                if wind_speed_mph is ...
+                else (float(wind_speed_mph) if wind_speed_mph is not None else None)
+            )
+            target_temp = (
+                existing["temperature_c"]
+                if temperature_c is ...
+                else (float(temperature_c) if temperature_c is not None else None)
+            )
+            target_photo_key = (
+                existing["photo_key"]
+                if photo_key is ...
+                else _normalize_optional_text(photo_key)
+            )
+            target_moonrise = (
+                existing["moonrise_at"]
+                if moonrise_at is ...
+                else _normalize_optional_text(moonrise_at)
+            )
+            target_moonset = (
+                existing["moonset_at"]
+                if moonset_at is ...
+                else _normalize_optional_text(moonset_at)
+            )
+
             conn.execute(
                 """
                 UPDATE catches
@@ -682,14 +701,26 @@ def update_catch(
                 ),
             )
 
-    updated = get_catch_by_id(catch_id, db_path=db_path)
-    assert updated is not None
+            updated_row = conn.execute(
+                "SELECT * FROM catches WHERE id = ?",
+                (catch_id,),
+            ).fetchone()
+            assert updated_row is not None
+            updated = dict(updated_row)
 
-    matched_stint = find_stint_for_timestamp(
-        int(existing["session_id"]),
-        caught_at,
-        db_path=db_path,
-    )
+            matched_stint_row = conn.execute(
+                """
+                SELECT * FROM swim_stints
+                WHERE session_id = ?
+                  AND started_at <= ?
+                  AND (ended_at IS NULL OR ? < ended_at)
+                ORDER BY started_at DESC, id DESC
+                LIMIT 1
+                """,
+                (int(existing["session_id"]), caught_at, caught_at),
+            ).fetchone()
+            matched_stint = dict(matched_stint_row) if matched_stint_row else None
+
     stint_mismatch: dict[str, Any] | None = None
     if matched_stint and (
         matched_stint["id"] != updated["swim_stint_id"]
@@ -701,6 +732,70 @@ def update_catch(
         "catch": updated,
         "stint_mismatch": stint_mismatch,
     }
+
+
+def batch_update_catch_environments(
+    updates: Sequence[Mapping[str, Any]],
+    db_path: Path | str | None = None,
+) -> int:
+    """Batch-update automated weather/lunar columns in one transaction, preserving omitted fields."""
+    normalized_ops: list[tuple[str, tuple[Any, ...]]] = []
+    for item in updates:
+        if not isinstance(item, Mapping):
+            raise ValueError("Each environment update entry must be a mapping.")
+        if "catch_id" not in item:
+            raise ValueError("Each environment update entry must include 'catch_id'.")
+        raw_id = item["catch_id"]
+        if isinstance(raw_id, bool):
+            raise ValueError("catch_id must be an integer.")
+        try:
+            catch_id = int(raw_id)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid catch_id: {raw_id!r}") from exc
+
+        unknown_keys = sorted(
+            str(k)
+            for k in item.keys()
+            if k != "catch_id" and k not in _ENVIRONMENT_UPDATE_COLUMN_SET
+        )
+        if unknown_keys:
+            raise ValueError(
+                f"Disallowed column(s) in environment update: {', '.join(unknown_keys)}"
+            )
+
+        set_clauses: list[str] = []
+        params: list[Any] = []
+        for col in _ENVIRONMENT_UPDATE_COLUMNS:
+            if col not in item:
+                continue
+            val = item[col]
+            if col in _ENVIRONMENT_FLOAT_COLUMNS:
+                if isinstance(val, bool):
+                    raise ValueError(f"Invalid numeric value for {col}: {val!r}")
+                clean_val: Any = float(val) if val is not None else None
+            else:
+                clean_val = _normalize_optional_text(val) if val is not None else None
+            set_clauses.append(f"{col} = ?")
+            params.append(clean_val)
+
+        if not set_clauses:
+            continue
+
+        sql = f"UPDATE catches SET {', '.join(set_clauses)} WHERE id = ?"
+        params.append(catch_id)
+        normalized_ops.append((sql, tuple(params)))
+
+    if not normalized_ops:
+        return 0
+
+    updated_rows = 0
+    with closing(get_connection(db_path)) as conn:
+        with conn:
+            for sql, params in normalized_ops:
+                cur = conn.execute(sql, params)
+                if cur.rowcount and cur.rowcount > 0:
+                    updated_rows += int(cur.rowcount)
+    return updated_rows
 
 def delete_catch(
     catch_id: int,
@@ -827,6 +922,79 @@ def get_swims_for_lake(
         return [r["swim_name"] for r in rows]
 
 
+def _fetch_all_swims_by_lake(conn: DBConnection) -> dict[str, list[str]]:
+    """Return all known lakes mapped to sorted distinct swim names using a single query."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT lake_name, swim_name FROM (
+            SELECT s.lake_name AS lake_name, st.swim_name AS swim_name
+            FROM sessions s
+            LEFT JOIN swim_stints st ON st.session_id = s.id
+            UNION
+            SELECT lake_name, swim_name FROM catches
+        )
+        ORDER BY lake_name ASC, swim_name ASC
+        """
+    ).fetchall()
+    swims_by_lake: dict[str, list[str]] = {}
+    for row in rows:
+        lake = str(row["lake_name"])
+        swim = row["swim_name"]
+        bucket = swims_by_lake.setdefault(lake, [])
+        if swim is not None:
+            bucket.append(str(swim))
+    return swims_by_lake
+
+
+def get_all_swims_by_lake(
+    db_path: Path | str | None = None,
+) -> dict[str, list[str]]:
+    """Return every known lake mapped to its sorted distinct swim names in one query."""
+    with closing(get_connection(db_path)) as conn:
+        return _fetch_all_swims_by_lake(conn)
+
+
+def get_tackle_options(db_path: Path | str | None = None) -> dict[str, Any]:
+    """Return lakes, swims-by-lake, all swims, baits, and rigs in a single DB connection."""
+    with closing(get_connection(db_path)) as conn:
+        swims_by_lake = _fetch_all_swims_by_lake(conn)
+        tackle_rows = conn.execute(
+            """
+            SELECT bait, rig FROM catches
+            WHERE bait IS NOT NULL OR rig IS NOT NULL
+            ORDER BY id ASC
+            """
+        ).fetchall()
+    lakes = sorted(swims_by_lake.keys())
+    all_swims = sorted({swim for swims in swims_by_lake.values() for swim in swims})
+    return {
+        "lakes": lakes,
+        "swims_by_lake": swims_by_lake,
+        "all_swims": all_swims,
+        "baits": _dedupe_clean_values([r["bait"] for r in tackle_rows]),
+        "rigs": _dedupe_clean_values([r["rig"] for r in tackle_rows]),
+    }
+
+
+def get_catch_match_keys(
+    db_path: Path | str | None = None,
+) -> set[tuple[str, int, str, str]]:
+    """Return canonical 4-field catch duplicate keys using a lightweight 4-column query."""
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(
+            "SELECT caught_at, weight_grams, carp_type, rod FROM catches"
+        ).fetchall()
+    return {
+        (
+            str(r["caught_at"]).strip(),
+            int(r["weight_grams"]),
+            str(r["carp_type"]).strip(),
+            str(r["rod"]).strip(),
+        )
+        for r in rows
+    }
+
+
 def get_known_baits(db_path: Path | str | None = None) -> list[str]:
     """Return distinct non-empty bait names, trimmed and deduplicated case-insensitively."""
     with closing(get_connection(db_path)) as conn:
@@ -874,10 +1042,12 @@ def upsert_lake_location(
                 """,
                 (clean_lake, lat, lon),
             )
-
-    location = get_lake_location(clean_lake, db_path=db_path)
-    assert location is not None
-    return location
+            row = conn.execute(
+                "SELECT lake, latitude, longitude FROM lake_locations WHERE lake = ?",
+                (clean_lake,),
+            ).fetchone()
+            assert row is not None
+            return dict(row)
 
 
 def get_lake_location(
