@@ -15,9 +15,9 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 from src.database.db import (
+    batch_update_catch_environments,
     get_all_lake_locations,
     get_catches_missing_environment,
-    update_catch,
 )
 from src.utils.moon import calculate_moonrise_moonset
 
@@ -584,6 +584,7 @@ def backfill_missing_environment(
     moon_updated = 0
     failed_weather = 0
     api_calls = 0
+    pending_updates: list[dict[str, Any]] = []
 
     # 1. Lunar-only catches require zero HTTP calls.
     for catch, loc in moon_only:
@@ -593,18 +594,12 @@ def backfill_missing_environment(
             float(loc["longitude"]),
         )
         if lunar["moonrise_at"] is not None or lunar["moonset_at"] is not None:
-            update_catch(
-                catch_id=int(catch["id"]),
-                carp_type=str(catch["carp_type"]),
-                rod=str(catch["rod"]),
-                weight_grams=int(catch["weight_grams"]),
-                swim_name=str(catch["swim_name"]),
-                caught_at=str(catch["caught_at"]),
-                description=str(catch.get("description") or ""),
-                notes=str(catch.get("notes") or ""),
-                db_path=db_path,
-                moonrise_at=lunar["moonrise_at"],
-                moonset_at=lunar["moonset_at"],
+            pending_updates.append(
+                {
+                    "catch_id": int(catch["id"]),
+                    "moonrise_at": lunar["moonrise_at"],
+                    "moonset_at": lunar["moonset_at"],
+                }
             )
             moon_updated += 1
 
@@ -666,19 +661,16 @@ def backfill_missing_environment(
                     moon_updated += 1
 
                 if weather_kwargs or lunar_kwargs:
-                    update_catch(
-                        catch_id=int(catch["id"]),
-                        carp_type=str(catch["carp_type"]),
-                        rod=str(catch["rod"]),
-                        weight_grams=int(catch["weight_grams"]),
-                        swim_name=str(catch["swim_name"]),
-                        caught_at=str(catch["caught_at"]),
-                        description=str(catch.get("description") or ""),
-                        notes=str(catch.get("notes") or ""),
-                        db_path=db_path,
-                        **weather_kwargs,
-                        **lunar_kwargs,
+                    pending_updates.append(
+                        {
+                            "catch_id": int(catch["id"]),
+                            **weather_kwargs,
+                            **lunar_kwargs,
+                        }
                     )
+
+    if pending_updates:
+        batch_update_catch_environments(pending_updates, db_path=db_path)
 
     return BackfillReport(
         total_candidates=len(candidates),

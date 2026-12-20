@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -22,6 +23,7 @@ from src.utils.transfer import (
 )
 
 DEFAULT_DB_PATH = LIVE_DB_PATH
+_EXPORT_ID_CHUNK_SIZE = 500
 
 
 @dataclass
@@ -399,6 +401,73 @@ def export_v2_bundle(
             params,
         ).fetchall()
 
+        is_filtered = bool(clauses)
+        stints_by_sid: dict[int, list[Any]] = defaultdict(list)
+        catches_by_sid: dict[int, list[Any]] = defaultdict(list)
+
+        if sess_rows:
+            if not is_filtered:
+                all_stint_rows = conn.execute(
+                    """
+                    SELECT id, session_id, swim_name, started_at, ended_at
+                    FROM swim_stints
+                    ORDER BY started_at ASC, id ASC
+                    """
+                ).fetchall()
+                for t_row in all_stint_rows:
+                    stints_by_sid[int(t_row["session_id"])].append(t_row)
+
+                all_catch_rows = conn.execute(
+                    """
+                    SELECT
+                        id, session_id, swim_stint_id, lake_name, swim_name,
+                        carp_type, rod, weight_grams, caught_at,
+                        moon_illumination_pct, moon_phase, description, notes,
+                        bait, rig, air_pressure_hpa, pressure_trend,
+                        wind_direction, wind_speed_mph, temperature_c,
+                        photo_key, moonrise_at, moonset_at
+                    FROM catches
+                    ORDER BY caught_at ASC, id ASC
+                    """
+                ).fetchall()
+                for c_row in all_catch_rows:
+                    catches_by_sid[int(c_row["session_id"])].append(c_row)
+            else:
+                matched_sids = [int(s_row["id"]) for s_row in sess_rows]
+                for start in range(0, len(matched_sids), _EXPORT_ID_CHUNK_SIZE):
+                    chunk = matched_sids[start : start + _EXPORT_ID_CHUNK_SIZE]
+                    placeholders = ",".join("?" for _ in chunk)
+
+                    stint_chunk_rows = conn.execute(
+                        f"""
+                        SELECT id, session_id, swim_name, started_at, ended_at
+                        FROM swim_stints
+                        WHERE session_id IN ({placeholders})
+                        ORDER BY started_at ASC, id ASC
+                        """,
+                        chunk,
+                    ).fetchall()
+                    for t_row in stint_chunk_rows:
+                        stints_by_sid[int(t_row["session_id"])].append(t_row)
+
+                    catch_chunk_rows = conn.execute(
+                        f"""
+                        SELECT
+                            id, session_id, swim_stint_id, lake_name, swim_name,
+                            carp_type, rod, weight_grams, caught_at,
+                            moon_illumination_pct, moon_phase, description, notes,
+                            bait, rig, air_pressure_hpa, pressure_trend,
+                            wind_direction, wind_speed_mph, temperature_c,
+                            photo_key, moonrise_at, moonset_at
+                        FROM catches
+                        WHERE session_id IN ({placeholders})
+                        ORDER BY caught_at ASC, id ASC
+                        """,
+                        chunk,
+                    ).fetchall()
+                    for c_row in catch_chunk_rows:
+                        catches_by_sid[int(c_row["session_id"])].append(c_row)
+
         exported_sessions: list[dict[str, Any]] = []
         exported_lakes: set[str] = set()
         for idx, s_row in enumerate(sess_rows, start=1):
@@ -406,15 +475,7 @@ def export_v2_bundle(
             temp_sid = f"sess_{idx:03d}"
             exported_lakes.add(str(s_row["lake_name"]))
 
-            stint_rows = conn.execute(
-                """
-                SELECT id, session_id, swim_name, started_at, ended_at
-                FROM swim_stints
-                WHERE session_id = ?
-                ORDER BY started_at ASC, id ASC
-                """,
-                (db_sid,),
-            ).fetchall()
+            stint_rows = stints_by_sid.get(db_sid, [])
 
             stint_db_to_temp: dict[int, str] = {}
             exported_stints: list[dict[str, Any]] = []
@@ -431,21 +492,7 @@ def export_v2_bundle(
                     }
                 )
 
-            catch_rows = conn.execute(
-                """
-                SELECT
-                    id, session_id, swim_stint_id, lake_name, swim_name,
-                    carp_type, rod, weight_grams, caught_at,
-                    moon_illumination_pct, moon_phase, description, notes,
-                    bait, rig, air_pressure_hpa, pressure_trend,
-                    wind_direction, wind_speed_mph, temperature_c,
-                    photo_key, moonrise_at, moonset_at
-                FROM catches
-                WHERE session_id = ?
-                ORDER BY caught_at ASC, id ASC
-                """,
-                (db_sid,),
-            ).fetchall()
+            catch_rows = catches_by_sid.get(db_sid, [])
 
             exported_catches: list[dict[str, Any]] = []
             for c_row in catch_rows:
@@ -493,7 +540,6 @@ def export_v2_bundle(
                 }
             )
 
-        is_filtered = bool(clauses)
         if not is_filtered:
             loc_rows = conn.execute(
                 "SELECT lake, latitude, longitude FROM lake_locations ORDER BY lake ASC"
