@@ -82,6 +82,9 @@ class NLQExecutionResult:
     from_cache: bool = False
     error: str | None = None
     error_code: str | None = None
+    chart_kind: str | None = None
+    chart_data: dict[str, Any] | None = None
+    headline_stats: dict[str, Any] | None = None
 
 
 NLQ_PRESETS: tuple[NLQPreset, ...] = (
@@ -428,6 +431,200 @@ def _build_answer_text(
     return base
 
 
+def _serialize_category_stats(stats: Sequence[CategoryStat]) -> list[dict[str, Any]]:
+    """Serialize CategoryStat rows into JSON-friendly dicts using canonical integer grams."""
+    return [
+        {
+            "label": stat.label,
+            "catches": int(stat.catches),
+            "mirrors": int(stat.mirrors),
+            "commons": int(stat.commons),
+            "max_grams": int(stat.max_grams),
+            "avg_grams": int(stat.avg_grams),
+            "hours_fished": stat.hours_fished,
+            "hours_per_fish": stat.hours_per_fish,
+        }
+        for stat in stats
+    ]
+
+
+def _build_chart_payload(
+    spec: NLQQuerySpec,
+    snapshot: AnalyticsSnapshot,
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Build pure JSON-serializable chart metadata from an AnalyticsSnapshot (zero Plotly)."""
+    chart = spec.recommended_chart
+    if chart == "none" or snapshot.summary.total_catches == 0:
+        return None, None
+
+    if chart == "pb_progression":
+        return chart, {
+            "points": [
+                {
+                    "caught_at": pt.caught_at,
+                    "weight_grams": int(pt.weight_grams),
+                    "carp_type": pt.carp_type,
+                    "lake_name": pt.lake_name,
+                    "swim_name": pt.swim_name,
+                }
+                for pt in snapshot.pb_progression
+            ]
+        }
+    if chart == "hourly_bites":
+        return chart, {
+            "buckets": [
+                {"hour": int(bucket.hour), "catches": int(bucket.catches)}
+                for bucket in snapshot.hourly_bites_uk
+            ]
+        }
+    if chart == "weight_distribution":
+        return chart, {
+            "weights_grams": [int(w) for w in snapshot.weight_grams_list],
+        }
+    if chart == "swim_efficiency":
+        ranked = _rank_category_stats(snapshot.swim_efficiency, spec.sort_metric)
+        return chart, {
+            "sort_metric": spec.sort_metric,
+            "items": _serialize_category_stats(ranked),
+        }
+    if chart == "rod_breakdown":
+        return chart, {"items": _serialize_category_stats(snapshot.rod_breakdown)}
+    if chart == "bait_leaderboard":
+        ranked = _rank_category_stats(snapshot.bait_leaderboard, spec.sort_metric)
+        return chart, {
+            "sort_metric": spec.sort_metric,
+            "items": _serialize_category_stats(ranked),
+        }
+    if chart == "rig_leaderboard":
+        ranked = _rank_category_stats(snapshot.rig_leaderboard, spec.sort_metric)
+        return chart, {
+            "sort_metric": spec.sort_metric,
+            "items": _serialize_category_stats(ranked),
+        }
+    if chart == "bait_rig_heatmap":
+        return chart, {
+            "sort_metric": spec.sort_metric,
+            "cells": [
+                {
+                    "bait": cell.bait,
+                    "rig": cell.rig,
+                    "catches": int(cell.catches),
+                    "max_grams": int(cell.max_grams),
+                    "avg_grams": int(cell.avg_grams),
+                }
+                for cell in snapshot.bait_rig_matrix
+            ],
+        }
+    if chart == "pressure_trend":
+        return chart, {"items": _serialize_category_stats(snapshot.pressure_trend_breakdown)}
+    if chart == "wind_direction":
+        return chart, {"items": _serialize_category_stats(snapshot.wind_direction_breakdown)}
+    if chart == "moon_phase":
+        return chart, {"items": _serialize_category_stats(snapshot.moon_phase_breakdown)}
+    return None, None
+
+
+def _build_headline_stats(
+    spec: NLQQuerySpec,
+    snapshot: AnalyticsSnapshot,
+    matched_catches: Sequence[dict[str, Any]],
+    *,
+    display_catches: Sequence[dict[str, Any]],
+    effort_safe: bool,
+) -> dict[str, Any]:
+    """Build JSON-serializable canonical-gram KPIs and intent winner metadata."""
+    total = len(matched_catches)
+    summary = snapshot.summary
+    has_closed_effort = effort_safe and summary.closed_sessions > 0
+
+    winner: dict[str, Any] | None = None
+    if total > 0:
+        intent = spec.aggregation_intent
+        if intent == "top_catches" and display_catches:
+            top = display_catches[0]
+            winner = {
+                "catch_id": int(top["id"]) if top.get("id") is not None else None,
+                "carp_type": str(top["carp_type"]),
+                "weight_grams": int(top["weight_grams"]),
+                "lake_name": str(top["lake_name"]),
+                "swim_name": str(top["swim_name"]),
+                "caught_at": str(top["caught_at"]),
+            }
+        elif intent in {
+            "leaderboard_bait",
+            "leaderboard_rig",
+            "leaderboard_swim",
+            "leaderboard_rod",
+            "leaderboard_moon",
+            "leaderboard_pressure",
+            "leaderboard_wind",
+        }:
+            stats_map: dict[str, Sequence[CategoryStat]] = {
+                "leaderboard_bait": snapshot.bait_leaderboard,
+                "leaderboard_rig": snapshot.rig_leaderboard,
+                "leaderboard_swim": snapshot.swim_efficiency,
+                "leaderboard_rod": snapshot.rod_breakdown,
+                "leaderboard_moon": snapshot.moon_phase_breakdown,
+                "leaderboard_pressure": snapshot.pressure_trend_breakdown,
+                "leaderboard_wind": snapshot.wind_direction_breakdown,
+            }
+            best_stat = _pick_winner(stats_map[intent], spec.sort_metric)
+            if best_stat is not None:
+                winner = {
+                    "label": best_stat.label,
+                    "catches": int(best_stat.catches),
+                    "max_grams": int(best_stat.max_grams),
+                    "avg_grams": int(best_stat.avg_grams),
+                }
+                if intent == "leaderboard_swim" and effort_safe:
+                    winner["hours_per_fish"] = best_stat.hours_per_fish
+        elif intent == "bait_rig_matrix" and snapshot.bait_rig_matrix:
+            ordered_cells = sorted(
+                snapshot.bait_rig_matrix,
+                key=(
+                    (lambda c: (-c.max_grams, -c.catches))
+                    if spec.sort_metric == "max_weight"
+                    else (lambda c: (-c.avg_grams, -c.catches))
+                    if spec.sort_metric == "avg_weight"
+                    else (lambda c: (-c.catches, -c.max_grams))
+                ),
+            )
+            best_cell = ordered_cells[0]
+            winner = {
+                "label": f"{best_cell.bait} + {best_cell.rig}",
+                "bait": best_cell.bait,
+                "rig": best_cell.rig,
+                "catches": int(best_cell.catches),
+                "max_grams": int(best_cell.max_grams),
+                "avg_grams": int(best_cell.avg_grams),
+            }
+        elif intent == "hourly_bites" and snapshot.hourly_bites_uk:
+            peak = max(snapshot.hourly_bites_uk, key=lambda b: (b.catches, -b.hour))
+            winner = {
+                "hour": int(peak.hour),
+                "label": f"{peak.hour:02d}:00–{peak.hour:02d}:59 UK time",
+                "catches": int(peak.catches),
+            }
+        elif intent == "pb_progression":
+            winner = {
+                "pb_grams": int(summary.personal_best_grams),
+                "milestones": len(snapshot.pb_progression),
+            }
+
+    return {
+        "total_catches": total,
+        "pb_grams": int(summary.personal_best_grams) if total > 0 else None,
+        "avg_grams": int(summary.average_weight_grams) if total > 0 else None,
+        "mirror_count": int(summary.mirror_count),
+        "common_count": int(summary.common_count),
+        "effort_safe": effort_safe,
+        "total_hours_fished": summary.total_hours_fished if has_closed_effort else None,
+        "hours_per_fish": summary.hours_per_fish if has_closed_effort else None,
+        "blank_rate_pct": summary.blank_rate_pct if has_closed_effort else None,
+        "winner": winner,
+    }
+
+
 def _build_recommended_figure(
     spec: NLQQuerySpec,
     snapshot: AnalyticsSnapshot,
@@ -503,6 +700,7 @@ def execute_nlq_spec(
     question: str = "",
     source: Literal["ai", "preset"] = "ai",
     from_cache: bool = False,
+    include_figure: bool = True,
 ) -> NLQExecutionResult:
     """Execute a validated NLQQuerySpec deterministically against an explicit db_path."""
     if not spec.is_supported:
@@ -577,7 +775,19 @@ def execute_nlq_spec(
         effort_safe=effort_safe,
         primary_unit=primary_unit,
     )
-    figure = _build_recommended_figure(spec, snapshot, primary_unit=primary_unit)
+    figure = (
+        _build_recommended_figure(spec, snapshot, primary_unit=primary_unit)
+        if include_figure
+        else None
+    )
+    chart_kind, chart_data = _build_chart_payload(spec, snapshot)
+    headline_stats = _build_headline_stats(
+        spec,
+        snapshot,
+        matched,
+        display_catches=display_catches,
+        effort_safe=effort_safe,
+    )
 
     return NLQExecutionResult(
         question=question,
@@ -591,6 +801,9 @@ def execute_nlq_spec(
         effort_safe=effort_safe,
         figure=figure,
         from_cache=from_cache,
+        chart_kind=chart_kind,
+        chart_data=chart_data,
+        headline_stats=headline_stats,
     )
 
 
@@ -599,6 +812,7 @@ def run_nlq_preset(
     *,
     db_path: Path | str | None,
     primary_unit: str = "lb",
+    include_figure: bool = True,
 ) -> NLQExecutionResult:
     """Execute one of the 5 local zero-API-call preset chips."""
     preset = _PRESETS_BY_ID.get(preset_id)
@@ -611,6 +825,7 @@ def run_nlq_preset(
         question=preset.label,
         source="preset",
         from_cache=False,
+        include_figure=include_figure,
     )
 
 
@@ -623,6 +838,7 @@ def ask_logbook(
     config: GeminiConfig | None = None,
     today_uk: str | None = None,
     use_cache: bool = True,
+    include_figure: bool = True,
     llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
     | None = None,
 ) -> NLQExecutionResult:
@@ -649,7 +865,7 @@ def ask_logbook(
     active_config = config if config is not None else load_gemini_config()
     if active_config is None:
         not_configured_msg = (
-            "AI search is not configured right now. Use the instant preset buttons below instead."
+            "AI search is not configured right now. Use the instant presets instead."
         )
         return NLQExecutionResult(
             question=cleaned_q,
@@ -711,4 +927,5 @@ def ask_logbook(
         question=cleaned_q,
         source="ai",
         from_cache=translation.from_cache,
+        include_figure=include_figure,
     )

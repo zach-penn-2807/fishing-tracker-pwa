@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,20 @@ from src.database.db import (
     query_catches,
     start_session,
     switch_swim,
+)
+from src.utils import nlq_engine
+from src.utils.nlq import (
+    GeminiConfig,
+    NLQQuerySpec,
+    NLQVocabulary,
+    clear_nlq_cache,
+    translate_question,
+)
+from src.utils.nlq_engine import (
+    NLQ_PRESETS,
+    ask_logbook,
+    execute_nlq_spec,
+    run_nlq_preset,
 )
 
 
@@ -175,3 +190,206 @@ def test_query_catches_has_photo_sorting_pagination_and_count(tmp_path: Path) ->
         query_catches(db_path=db_path, limit=-5)
     with pytest.raises(ValueError, match="offset"):
         query_catches(db_path=db_path, offset=-1)
+
+
+def _seed_nlq_structured_fixture(db_path: Path) -> None:
+    init_db(db_path, force=True)
+    s1 = start_session("Pit 2", "The Point", start_time="2026-05-10T18:00:00Z", db_path=db_path)
+    log_catch(
+        s1,
+        "Pit 2",
+        "The Point",
+        "Mirror",
+        "Left",
+        9072,
+        caught_at="2026-05-11T04:15:00Z",
+        db_path=db_path,
+        bait="Mainline Cell 15mm",
+        rig="Ronnie Rig",
+        pressure_trend="Falling",
+        wind_direction="SW",
+    )
+    log_catch(
+        s1,
+        "Pit 2",
+        "The Point",
+        "Mirror",
+        "Middle",
+        13608,
+        caught_at="2026-05-11T09:30:00Z",
+        db_path=db_path,
+        bait="Krill Pop-Up",
+        rig="Blowback",
+        pressure_trend="Rising",
+        wind_direction="NE",
+    )
+    log_catch(
+        s1,
+        "Pit 2",
+        "The Point",
+        "Common",
+        "Right",
+        7257,
+        caught_at="2026-05-11T10:15:00Z",
+        db_path=db_path,
+        bait="Mainline Cell 15mm",
+        rig="Ronnie Rig",
+        pressure_trend="Falling",
+        wind_direction="SW",
+    )
+    end_session(s1, end_time="2026-05-12T10:00:00Z", db_path=db_path)
+
+    s2 = start_session("Pit 2", "Willows", start_time="2026-05-15T18:00:00Z", db_path=db_path)
+    end_session(s2, end_time="2026-05-16T18:00:00Z", db_path=db_path)
+
+
+def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clear_nlq_cache()
+    db_path = tmp_path / "nlq_struct.db"
+    _seed_nlq_structured_fixture(db_path)
+
+    def _forbid_figure(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Plotly figure builder must not run when include_figure=False")
+
+    monkeypatch.setattr(nlq_engine, "_build_recommended_figure", _forbid_figure)
+
+    # All 5 local presets produce JSON-serializable chart_data & headline_stats with figure=None
+    for preset in NLQ_PRESETS:
+        res = run_nlq_preset(preset.id, db_path=db_path, include_figure=False)
+        assert res.figure is None
+        assert res.chart_kind == preset.spec.recommended_chart
+        assert res.chart_data is not None
+        assert res.headline_stats is not None
+        # Confirm 100% pure JSON serializability
+        json.dumps(res.chart_data)
+        json.dumps(res.headline_stats)
+
+    # Sort-metric ranking applies to structured bait_leaderboard chart_data & winner
+    bait_max = execute_nlq_spec(
+        NLQQuerySpec(
+            aggregation_intent="leaderboard_bait",
+            sort_metric="max_weight",
+            recommended_chart="bait_leaderboard",
+        ),
+        db_path=db_path,
+        include_figure=False,
+    )
+    assert bait_max.figure is None
+    assert bait_max.chart_kind == "bait_leaderboard"
+    assert bait_max.chart_data is not None
+    assert bait_max.chart_data["items"][0]["label"] == "Krill Pop-Up"
+    assert bait_max.chart_data["items"][0]["max_grams"] == 13608
+    assert bait_max.headline_stats is not None
+    assert bait_max.headline_stats["winner"]["label"] == "Krill Pop-Up"
+    assert bait_max.headline_stats["effort_safe"] is True
+    assert bait_max.headline_stats["total_hours_fished"] is not None
+    assert bait_max.headline_stats["hours_per_fish"] is not None
+
+    # Effort Math Trap: catch-level filter zeroes out effort KPIs in headline_stats
+    filtered = execute_nlq_spec(
+        NLQQuerySpec(
+            bait="Mainline Cell 15mm",
+            aggregation_intent="pb_progression",
+            recommended_chart="pb_progression",
+        ),
+        db_path=db_path,
+        include_figure=False,
+    )
+    assert filtered.effort_safe is False
+    assert filtered.chart_kind == "pb_progression"
+    assert filtered.chart_data is not None
+    assert len(filtered.chart_data["points"]) == 1
+    assert filtered.headline_stats is not None
+    assert filtered.headline_stats["pb_grams"] == 9072
+    assert filtered.headline_stats["total_hours_fished"] is None
+    assert filtered.headline_stats["hours_per_fish"] is None
+    assert filtered.headline_stats["blank_rate_pct"] is None
+
+    # recommended_chart="none" and zero-match produce chart_kind=None, chart_data=None
+    no_chart = execute_nlq_spec(
+        NLQQuerySpec(aggregation_intent="summary", recommended_chart="none"),
+        db_path=db_path,
+        include_figure=False,
+    )
+    assert no_chart.chart_kind is None
+    assert no_chart.chart_data is None
+    assert no_chart.headline_stats is not None
+    assert no_chart.headline_stats["total_catches"] == 3
+
+    zero_match = execute_nlq_spec(
+        NLQQuerySpec(wind_direction="N", aggregation_intent="summary"),
+        db_path=db_path,
+        include_figure=False,
+    )
+    assert zero_match.chart_kind is None
+    assert zero_match.chart_data is None
+    assert zero_match.headline_stats is not None
+    assert zero_match.headline_stats["total_catches"] == 0
+    assert zero_match.headline_stats["pb_grams"] is None
+    assert zero_match.headline_stats["winner"] is None
+
+    # ask_logbook forwards include_figure=False end-to-end
+    ai_res = ask_logbook(
+        "Show my biggest mirrors",
+        db_path=db_path,
+        scope_id="phase3_nlq",
+        config=GeminiConfig(api_key="fake-key"),
+        today_uk="2026-12-20",
+        include_figure=False,
+        llm_caller=lambda *_a: {
+            "is_supported": True,
+            "carp_type": "Mirror",
+            "aggregation_intent": "top_catches",
+            "sort_metric": "max_weight",
+            "limit": 5,
+            "recommended_chart": "weight_distribution",
+        },
+    )
+    assert ai_res.figure is None
+    assert ai_res.chart_kind == "weight_distribution"
+    assert ai_res.chart_data == {"weights_grams": [13608, 9072]}
+    assert ai_res.headline_stats is not None
+    assert ai_res.headline_stats["winner"]["weight_grams"] == 13608
+
+
+def test_nlq_error_copy_is_layout_agnostic(tmp_path: Path) -> None:
+    clear_nlq_cache()
+    vocab = NLQVocabulary(scope_id="copy_test")
+    cfg = GeminiConfig(api_key="fake-key")
+
+    missing_cfg = translate_question("Best bait?", vocab, config=None)
+    assert missing_cfg.error is not None
+    assert "below" not in missing_cfg.error.lower()
+
+    rate_limited = translate_question(
+        "Best bait?",
+        vocab,
+        config=cfg,
+        use_cache=False,
+        llm_caller=lambda *_a: (_ for _ in ()).throw(RuntimeError("429 quota exceeded")),
+    )
+    assert rate_limited.error is not None
+    assert "below" not in rate_limited.error.lower()
+
+    generic_err = translate_question(
+        "Best bait?",
+        vocab,
+        config=cfg,
+        use_cache=False,
+        llm_caller=lambda *_a: (_ for _ in ()).throw(RuntimeError("network unreachable")),
+    )
+    assert generic_err.error is not None
+    assert "below" not in generic_err.error.lower()
+
+    engine_missing_cfg = ask_logbook(
+        "Best bait?",
+        db_path=tmp_path / "unused.db",
+        scope_id="copy_test",
+        config=None,
+    )
+    assert engine_missing_cfg.error is not None
+    assert "below" not in engine_missing_cfg.error.lower()
+

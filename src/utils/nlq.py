@@ -541,7 +541,7 @@ def _classify_api_error(exc: Exception) -> tuple[str, str]:
     if "429" in msg or "resource_exhausted" in msg or "quota" in msg or "rate" in msg:
         return (
             "rate_limited",
-            "AI search has hit its temporary rate limit. Try one of the instant preset buttons below or retry in a minute.",
+            "AI search has hit its temporary rate limit. Try one of the instant presets or retry in a minute.",
         )
     if isinstance(exc, TimeoutError) or "timeout" in msg or "timed out" in msg:
         return (
@@ -551,7 +551,7 @@ def _classify_api_error(exc: Exception) -> tuple[str, str]:
     detail = f" ({raw_msg[:180]})" if raw_msg else ""
     return (
         "api_error",
-        f"AI search is temporarily unavailable{detail}. You can still use the instant preset buttons or manual filters below.",
+        f"AI search is temporarily unavailable{detail}. You can still use the instant presets or manual filters.",
     )
 
 
@@ -579,7 +579,7 @@ def translate_question(
     if active_config is None:
         return NLQTranslationResult(
             spec=None,
-            error="AI search is not configured right now. Use the instant preset buttons below instead.",
+            error="AI search is not configured right now. Use the instant presets instead.",
             error_code="not_configured",
         )
 
