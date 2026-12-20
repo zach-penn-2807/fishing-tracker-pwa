@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +60,11 @@ def _combine_today_time(picked_time: time) -> str:
     now = datetime.now()
     combined = datetime.combine(now.date(), picked_time)
     return combined.isoformat(timespec="minutes")
+
+
+def _combine_date_and_time(picked_date: date, picked_time: time) -> str:
+    """Combine a selected date and HH:MM time into a canonical ISO minute string."""
+    return _format_iso_minute(datetime.combine(picked_date, picked_time))
 
 
 def _parse_iso_dt(value: str | None) -> datetime | None:
@@ -499,12 +504,20 @@ def _render_log_catch_editor(
         swim_idx = swims_list.index(catch["swim_name"]) if catch["swim_name"] in swims_list else 0
         new_swim = st.selectbox("Swim", options=swims_list, index=swim_idx, key=f"log_ce_swim_{catch_id}")
 
-        catch_t = st.time_input(
-            "Time of Catch",
-            value=caught_dt.time().replace(second=0, microsecond=0),
-            key=f"log_ce_t_{catch_id}",
-        )
-        new_caught_at = _combine_today_time(catch_t)
+        d_col, t_col = st.columns(2)
+        with d_col:
+            catch_d = st.date_input(
+                "Date of Catch",
+                value=caught_dt.date(),
+                key=f"log_ce_d_{catch_id}",
+            )
+        with t_col:
+            catch_t = st.time_input(
+                "Time of Catch",
+                value=caught_dt.time().replace(second=0, microsecond=0),
+                key=f"log_ce_t_{catch_id}",
+            )
+        new_caught_at = _combine_date_and_time(catch_d, catch_t)
 
         t1, t2 = st.columns(2)
         with t1:
@@ -834,11 +847,21 @@ def render_log_tab(
     default_idx = session_swim_names.index(current_swim) if current_swim in session_swim_names else 0
     selected_swim = st.selectbox("Swim Caught In", options=session_swim_names, index=default_idx)
 
-    catch_t = st.time_input(
-        "Time of Catch",
-        value=datetime.now().time().replace(second=0, microsecond=0),
-    )
-    caught_at_iso = _combine_today_time(catch_t)
+    now_dt = datetime.now()
+    nd_col, nt_col = st.columns(2)
+    with nd_col:
+        catch_d = st.date_input(
+            "Date of Catch",
+            value=now_dt.date(),
+            key="log_new_catch_d",
+        )
+    with nt_col:
+        catch_t = st.time_input(
+            "Time of Catch",
+            value=now_dt.time().replace(second=0, microsecond=0),
+            key="log_new_catch_t",
+        )
+    caught_at_iso = _combine_date_and_time(catch_d, catch_t)
 
     moon_info = calculate_moon_details(datetime.fromisoformat(caught_at_iso))
     st.caption(f"Moon Phase at Catch: **{format_moon_label(moon_info['illumination_pct'], moon_info['phase_name'])}**")

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import inspect
 import json
+from datetime import date, time
 from pathlib import Path
 
 import pytest
@@ -17,6 +19,11 @@ from src.database.db import (
     query_catches,
     start_session,
     switch_swim,
+)
+from src.ui.log_tab import (
+    _combine_date_and_time,
+    _render_log_catch_editor,
+    render_log_tab,
 )
 from src.utils import nlq_engine
 from src.utils.nlq import (
@@ -493,4 +500,21 @@ def test_offline_sync_attaches_structured_catch_metadata_across_outcomes(tmp_pat
     assert early_fail.carp_type == "Common"
     assert early_fail.weight_grams == 11340
     assert early_fail.rod == "Left"
+
+
+def test_overnight_session_catch_date_preserved_in_log_tab() -> None:
+    # Editing or logging a catch from yesterday preserves the chosen date + minute precision
+    yesterday = date(2026, 5, 10)
+    assert _combine_date_and_time(yesterday, time(23, 45, 59)) == "2026-05-10T23:45"
+
+    # Regression guard: _render_log_catch_editor must preserve caught_dt.date() and never call _combine_today_time
+    editor_src = inspect.getsource(_render_log_catch_editor)
+    assert "_combine_today_time" not in editor_src
+    assert "caught_dt.date()" in editor_src
+    assert "_combine_date_and_time(" in editor_src
+
+    # Regression guard: Log New Catch uses _combine_date_and_time with a Date of Catch picker
+    log_tab_src = inspect.getsource(render_log_tab)
+    assert 'key="log_new_catch_d"' in log_tab_src
+    assert "caught_at_iso = _combine_date_and_time(" in log_tab_src
 
