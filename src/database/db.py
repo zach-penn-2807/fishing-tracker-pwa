@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import closing
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from src.database.connection import (
     is_schema_initialized,
@@ -39,6 +39,41 @@ _ENVIRONMENT_UPDATE_COLUMNS: tuple[str, ...] = (
     "moonset_at",
 )
 _ENVIRONMENT_UPDATE_COLUMN_SET: frozenset[str] = frozenset(_ENVIRONMENT_UPDATE_COLUMNS)
+
+CatchSortBy = Literal["caught_at_desc", "caught_at_asc", "weight_desc"]
+_CATCH_SORT_CLAUSES: dict[str, str] = {
+    "caught_at_desc": "caught_at DESC, id DESC",
+    "caught_at_asc": "caught_at ASC, id ASC",
+    "weight_desc": "weight_grams DESC, caught_at DESC, id DESC",
+}
+
+
+def _build_pagination_clause(limit: int | None, offset: int) -> tuple[str, list[int]]:
+    """Validate limit/offset and return a SQLite-compatible LIMIT/OFFSET clause and bind params."""
+    if isinstance(offset, bool):
+        raise ValueError("offset must be a non-negative integer.")
+    try:
+        offset_int = int(offset)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid offset: {offset!r}") from exc
+    if offset_int < 0:
+        raise ValueError("offset must be greater than or equal to 0.")
+
+    if limit is None:
+        if offset_int > 0:
+            return "LIMIT -1 OFFSET ?", [offset_int]
+        return "", []
+
+    if isinstance(limit, bool):
+        raise ValueError("limit must be a non-negative integer.")
+    try:
+        limit_int = int(limit)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Invalid limit: {limit!r}") from exc
+    if limit_int < 0:
+        raise ValueError("limit must be greater than or equal to 0.")
+
+    return "LIMIT ? OFFSET ?", [limit_int, offset_int]
 
 
 def _normalize_optional_text(value: str | None) -> str | None:
@@ -852,23 +887,79 @@ def get_photo_keys_for_stint(
     ]
     return list(dict.fromkeys(cleaned))
 
-def get_all_sessions(db_path: Path | str | None = None) -> list[dict[str, Any]]:
-    """Return all sessions newest first with catch counts and swims fished."""
-    with closing(get_connection(db_path)) as conn:
-        rows = conn.execute(
-            """
+def get_all_sessions(
+    db_path: Path | str | None = None,
+    *,
+    lake_name: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Return sessions newest first with catch counts, PB, photo count, and distinct swims fished."""
+    pagination_sql, pagination_params = _build_pagination_clause(limit, offset)
+    clauses: list[str] = []
+    params: list[Any] = []
+    if clean_lake := _normalize_optional_text(lake_name):
+        clauses.append("LOWER(TRIM(s.lake_name)) = LOWER(TRIM(?))")
+        params.append(clean_lake)
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    sql = f"""
+        SELECT
+            s.*,
+            COALESCE(c_agg.total_catches, 0) AS total_catches,
+            COALESCE(c_agg.mirror_count, 0) AS mirror_count,
+            COALESCE(c_agg.common_count, 0) AS common_count,
+            c_agg.pb_weight_grams AS pb_weight_grams,
+            COALESCE(c_agg.photo_count, 0) AS photo_count,
+            COALESCE(st_agg.swims_fished, 0) AS swims_fished
+        FROM sessions s
+        LEFT JOIN (
             SELECT
-                s.*,
-                COUNT(c.id) AS total_catches,
-                SUM(CASE WHEN c.carp_type = 'Mirror' THEN 1 ELSE 0 END) AS mirror_count,
-                SUM(CASE WHEN c.carp_type = 'Common' THEN 1 ELSE 0 END) AS common_count
-            FROM sessions s
-            LEFT JOIN catches c ON c.session_id = s.id
-            GROUP BY s.id
-            ORDER BY s.start_time DESC, s.id DESC
-            """
-        ).fetchall()
+                session_id,
+                COUNT(id) AS total_catches,
+                COALESCE(SUM(CASE WHEN carp_type = 'Mirror' THEN 1 ELSE 0 END), 0) AS mirror_count,
+                COALESCE(SUM(CASE WHEN carp_type = 'Common' THEN 1 ELSE 0 END), 0) AS common_count,
+                MAX(weight_grams) AS pb_weight_grams,
+                COALESCE(
+                    SUM(CASE WHEN photo_key IS NOT NULL AND TRIM(photo_key) != '' THEN 1 ELSE 0 END),
+                    0
+                ) AS photo_count
+            FROM catches
+            GROUP BY session_id
+        ) c_agg ON c_agg.session_id = s.id
+        LEFT JOIN (
+            SELECT
+                session_id,
+                COUNT(DISTINCT TRIM(swim_name)) AS swims_fished
+            FROM swim_stints
+            GROUP BY session_id
+        ) st_agg ON st_agg.session_id = s.id
+        {where_sql}
+        ORDER BY s.start_time DESC, s.id DESC
+        {pagination_sql}
+    """
+    with closing(get_connection(db_path)) as conn:
+        rows = conn.execute(sql, [*params, *pagination_params]).fetchall()
         return [dict(r) for r in rows]
+
+
+def count_sessions(
+    *,
+    lake_name: str | None = None,
+    db_path: Path | str | None = None,
+) -> int:
+    """Return total number of sessions, optionally filtered case-insensitively by lake_name."""
+    clauses: list[str] = []
+    params: list[Any] = []
+    if clean_lake := _normalize_optional_text(lake_name):
+        clauses.append("LOWER(TRIM(lake_name)) = LOWER(TRIM(?))")
+        params.append(clean_lake)
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    sql = f"SELECT COUNT(*) AS cnt FROM sessions {where_sql}"
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(sql, params).fetchone()
+        return int(row["cnt"]) if row else 0
 
 
 def get_known_lakes(db_path: Path | str | None = None) -> list[str]:
@@ -1121,7 +1212,8 @@ def get_catches_missing_environment(
         return [dict(r) for r in rows]
 
 
-def query_catches(
+def _build_catch_filter_clauses(
+    *,
     session_id: int | None = None,
     lake_name: str | None = None,
     swim_name: str | None = None,
@@ -1130,8 +1222,6 @@ def query_catches(
     moon_phase: str | None = None,
     min_grams: int | None = None,
     max_grams: int | None = None,
-    db_path: Path | str | None = None,
-    *,
     bait: str | None = None,
     rig: str | None = None,
     pressure_trend: str | None = None,
@@ -1139,8 +1229,9 @@ def query_catches(
     date_from: str | None = None,
     date_to: str | None = None,
     inclusive_weight: bool = False,
-) -> list[dict[str, Any]]:
-    """Query catches with optional compound filters across tackle, weather, moon, weight, and dates."""
+    has_photo: bool | None = None,
+) -> tuple[str, list[Any]]:
+    """Build shared WHERE SQL and bind parameters for catch listing and counting."""
     clauses: list[str] = []
     params: list[Any] = []
 
@@ -1194,13 +1285,113 @@ def query_catches(
         else:
             clauses.append("caught_at <= ?")
         params.append(clean_to)
+    if has_photo is True:
+        clauses.append("photo_key IS NOT NULL AND TRIM(photo_key) != ''")
+    elif has_photo is False:
+        clauses.append("(photo_key IS NULL OR TRIM(photo_key) = '')")
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    sql = f"SELECT * FROM catches {where_sql} ORDER BY caught_at DESC, id DESC"
+    return where_sql, params
+
+
+def query_catches(
+    session_id: int | None = None,
+    lake_name: str | None = None,
+    swim_name: str | None = None,
+    carp_type: str | None = None,
+    rod: str | None = None,
+    moon_phase: str | None = None,
+    min_grams: int | None = None,
+    max_grams: int | None = None,
+    db_path: Path | str | None = None,
+    *,
+    bait: str | None = None,
+    rig: str | None = None,
+    pressure_trend: str | None = None,
+    wind_direction: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    inclusive_weight: bool = False,
+    has_photo: bool | None = None,
+    sort_by: CatchSortBy = "caught_at_desc",
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[dict[str, Any]]:
+    """Query catches with optional compound filters, photo filtering, sorting, and pagination."""
+    order_clause = _CATCH_SORT_CLAUSES.get(sort_by)
+    if order_clause is None:
+        raise ValueError(
+            f"Invalid sort_by {sort_by!r}. Expected one of: {', '.join(_CATCH_SORT_CLAUSES)}."
+        )
+    pagination_sql, pagination_params = _build_pagination_clause(limit, offset)
+    where_sql, params = _build_catch_filter_clauses(
+        session_id=session_id,
+        lake_name=lake_name,
+        swim_name=swim_name,
+        carp_type=carp_type,
+        rod=rod,
+        moon_phase=moon_phase,
+        min_grams=min_grams,
+        max_grams=max_grams,
+        bait=bait,
+        rig=rig,
+        pressure_trend=pressure_trend,
+        wind_direction=wind_direction,
+        date_from=date_from,
+        date_to=date_to,
+        inclusive_weight=inclusive_weight,
+        has_photo=has_photo,
+    )
+    sql = f"SELECT * FROM catches {where_sql} ORDER BY {order_clause} {pagination_sql}"
 
     with closing(get_connection(db_path)) as conn:
-        rows = conn.execute(sql, params).fetchall()
+        rows = conn.execute(sql, [*params, *pagination_params]).fetchall()
         return [dict(r) for r in rows]
+
+
+def count_catches(
+    session_id: int | None = None,
+    lake_name: str | None = None,
+    swim_name: str | None = None,
+    carp_type: str | None = None,
+    rod: str | None = None,
+    moon_phase: str | None = None,
+    min_grams: int | None = None,
+    max_grams: int | None = None,
+    db_path: Path | str | None = None,
+    *,
+    bait: str | None = None,
+    rig: str | None = None,
+    pressure_trend: str | None = None,
+    wind_direction: str | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    inclusive_weight: bool = False,
+    has_photo: bool | None = None,
+) -> int:
+    """Count catches matching the exact same filter contract as query_catches()."""
+    where_sql, params = _build_catch_filter_clauses(
+        session_id=session_id,
+        lake_name=lake_name,
+        swim_name=swim_name,
+        carp_type=carp_type,
+        rod=rod,
+        moon_phase=moon_phase,
+        min_grams=min_grams,
+        max_grams=max_grams,
+        bait=bait,
+        rig=rig,
+        pressure_trend=pressure_trend,
+        wind_direction=wind_direction,
+        date_from=date_from,
+        date_to=date_to,
+        inclusive_weight=inclusive_weight,
+        has_photo=has_photo,
+    )
+    sql = f"SELECT COUNT(*) AS cnt FROM catches {where_sql}"
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(sql, params).fetchone()
+        return int(row["cnt"]) if row else 0
 
 
 def summarize_catches(catches: list[dict[str, Any]]) -> dict[str, Any]:
