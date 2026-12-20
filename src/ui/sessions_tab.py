@@ -6,22 +6,49 @@ from pathlib import Path
 import streamlit as st
 
 from src.database.db import (
-    delete_catch,
-    delete_session,
-    delete_swim_stint,
     get_all_sessions,
     get_known_baits,
     get_known_lakes,
     get_known_rigs,
-    get_photo_keys_for_session,
-    get_photo_keys_for_stint,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
     query_catches,
-    update_catch,
     update_session,
     update_swim_stint,
+)
+from src.services.catch_service import (
+    ADD_NEW_OPTION as ADD_NEW_OPTION,
+)
+from src.services.catch_service import (
+    NONE_OPTION as NONE_OPTION,
+)
+from src.services.catch_service import (
+    build_optional_select_options as build_optional_select_options,
+)
+from src.services.catch_service import (
+    delete_catch_with_media,
+    delete_session_with_media,
+    delete_stint_with_media,
+    edit_catch_record,
+)
+from src.services.catch_service import (
+    format_bait_rig_caption as format_bait_rig_caption,
+)
+from src.services.catch_service import (
+    format_iso_minute as _format_iso_minute,
+)
+from src.services.catch_service import (
+    format_weather_caption as format_weather_caption,
+)
+from src.services.catch_service import (
+    parse_iso_dt as _parse_iso_dt,
+)
+from src.services.catch_service import (
+    resolve_environment_for_catch_edit as resolve_environment_for_catch_edit,
+)
+from src.services.catch_service import (
+    resolve_optional_select_value as resolve_optional_select_value,
 )
 from src.ui.formatting import (
     format_carp_ratio,
@@ -33,31 +60,12 @@ from src.ui.formatting import (
     kg_to_grams,
     lb_oz_to_grams,
 )
-from src.ui.log_tab import (
-    ADD_NEW_OPTION,
-    build_optional_select_options,
-    format_bait_rig_caption,
-    format_weather_caption,
-    resolve_environment_for_catch_edit,
-    resolve_optional_select_value,
-)
 from src.ui.photo_ui import (
-    cleanup_deleted_catch_photos,
+    clear_photo_cache,
     render_catch_photo_card,
     render_catch_photo_editor_controls,
-    resolve_photo_for_catch_edit,
 )
 from src.utils.moon import format_moon_label
-
-
-def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    return datetime.fromisoformat(value)
-
-
-def _format_iso_minute(dt: datetime) -> str:
-    return dt.replace(second=0, microsecond=0).isoformat(timespec="minutes")
 
 
 def _render_optional_tackle_picker(
@@ -172,9 +180,11 @@ def _render_session_editor(
                 f"Deleting this session will also remove **{stint_count}** swim stint(s) and **{catch_count}** catch(es)."
             )
             if st.button("Confirm Delete Session", type="primary", key=f"sess_confirm_del_{session_id}"):
-                photo_keys = get_photo_keys_for_session(session_id, db_path=db_path)
-                delete_session(session_id, db_path=db_path)
-                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
+                delete_session_with_media(
+                    session_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"editing_session_{session_id}", None)
                 st.session_state.pop(f"confirm_del_session_{session_id}", None)
                 st.rerun()
@@ -278,9 +288,11 @@ def _render_stint_editor(
                 )
 
             if st.button("Confirm Delete Stint", type="primary", key=f"stint_confirm_del_{stint_id}"):
-                photo_keys = get_photo_keys_for_stint(stint_id, db_path=db_path)
-                delete_swim_stint(stint_id, db_path=db_path)
-                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
+                delete_stint_with_media(
+                    stint_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"editing_stint_{stint_id}", None)
                 st.session_state.pop(f"confirm_del_stint_{stint_id}", None)
                 st.rerun()
@@ -310,15 +322,9 @@ def _render_catch_editor(
         m_yes, m_no = st.columns(2)
         with m_yes:
             if st.button(f"Yes — Move to {matched_stint['swim_name']}", type="primary", use_container_width=True, key=f"cm_yes_{catch_id}"):
-                update_catch(
+                edit_catch_record(
                     catch_id=catch_id,
-                    carp_type=catch["carp_type"],
-                    rod=catch["rod"],
-                    weight_grams=int(catch["weight_grams"]),
                     swim_name=matched_stint["swim_name"],
-                    caught_at=catch["caught_at"],
-                    description=catch.get("description") or "",
-                    notes=catch.get("notes") or "",
                     swim_stint_id=int(matched_stint["id"]),
                     db_path=db_path,
                 )
@@ -431,19 +437,7 @@ def _render_catch_editor(
                         None,
                     )
                     target_stint_id = matching_stint["id"] if matching_stint else catch.get("swim_stint_id")
-                    env_kwargs, env_notice = resolve_environment_for_catch_edit(
-                        lake_name=catch["lake_name"],
-                        old_caught_at=catch["caught_at"],
-                        new_caught_at=new_caught_at,
-                        db_path=db_path,
-                    )
-                    photo_kwargs, obsolete_keys, photo_notice = resolve_photo_for_catch_edit(
-                        existing_photo_key=catch.get("photo_key"),
-                        new_raw_bytes=new_photo_bytes,
-                        remove_photo=remove_photo,
-                        db_path=db_path,
-                    )
-                    outcome = update_catch(
+                    result = edit_catch_record(
                         catch_id=catch_id,
                         carp_type=carp_type,
                         rod=rod,
@@ -453,20 +447,18 @@ def _render_catch_editor(
                         description=desc_val,
                         notes=notes_val,
                         swim_stint_id=target_stint_id,
-                        db_path=db_path,
                         bait=new_bait,
                         rig=new_rig,
-                        **env_kwargs,
-                        **photo_kwargs,
+                        photo_bytes=new_photo_bytes,
+                        remove_photo=remove_photo,
+                        db_path=db_path,
+                        on_photos_deleted=clear_photo_cache,
                     )
-                    cleanup_deleted_catch_photos(obsolete_keys, db_path=db_path)
-                    if env_notice:
-                        st.toast(env_notice)
-                    if photo_notice:
-                        st.toast(photo_notice)
-                    if outcome["stint_mismatch"]:
+                    for notice in result.notices:
+                        st.toast(notice)
+                    if result.stint_mismatch:
                         st.session_state[mismatch_key] = {
-                            "matched_stint": outcome["stint_mismatch"],
+                            "matched_stint": result.stint_mismatch,
                             "caught_at": new_caught_at,
                         }
                         st.rerun()
@@ -487,9 +479,11 @@ def _render_catch_editor(
         if st.session_state.get(f"confirm_del_catch_{catch_id}"):
             st.warning("Permanently remove this catch record?")
             if st.button("Confirm Delete Catch", type="primary", key=f"catch_confirm_del_{catch_id}"):
-                old_photo_key = catch.get("photo_key")
-                delete_catch(catch_id, db_path=db_path)
-                cleanup_deleted_catch_photos([old_photo_key], db_path=db_path)
+                delete_catch_with_media(
+                    catch_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"editing_catch_{catch_id}", None)
                 st.session_state.pop(f"confirm_del_catch_{catch_id}", None)
                 st.rerun()

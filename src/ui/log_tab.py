@@ -1,34 +1,64 @@
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import datetime, time
 from pathlib import Path
-from typing import Any
 
 import streamlit as st
 
 from src.database.db import (
-    delete_catch,
-    delete_session,
-    delete_swim_stint,
     end_session,
-    find_stint_for_timestamp,
     get_active_session,
     get_known_baits,
     get_known_lakes,
     get_known_rigs,
-    get_lake_location,
-    get_photo_keys_for_session,
-    get_photo_keys_for_stint,
     get_previous_stint,
     get_session_stints,
     get_swims_for_lake,
-    log_catch,
     query_catches,
     start_session,
     switch_swim,
-    update_catch,
     update_session,
     update_swim_stint,
+)
+from src.services.catch_service import (
+    ADD_NEW_OPTION as ADD_NEW_OPTION,
+)
+from src.services.catch_service import (
+    NONE_OPTION as NONE_OPTION,
+)
+from src.services.catch_service import (
+    build_optional_select_options as build_optional_select_options,
+)
+from src.services.catch_service import (
+    combine_date_and_time as _combine_date_and_time,
+)
+from src.services.catch_service import (
+    create_catch_record,
+    delete_catch_with_media,
+    delete_session_with_media,
+    delete_stint_with_media,
+    edit_catch_record,
+)
+from src.services.catch_service import (
+    format_bait_rig_caption as format_bait_rig_caption,
+)
+from src.services.catch_service import (
+    format_iso_minute as _format_iso_minute,
+)
+from src.services.catch_service import (
+    format_weather_caption as format_weather_caption,
+)
+from src.services.catch_service import (
+    parse_iso_dt as _parse_iso_dt,
+)
+from src.services.catch_service import (
+    resolve_environment_for_catch_edit as resolve_environment_for_catch_edit,
+)
+from src.services.catch_service import (
+    resolve_environment_for_new_catch as resolve_environment_for_new_catch,
+)
+from src.services.catch_service import (
+    resolve_optional_select_value as resolve_optional_select_value,
 )
 from src.ui.formatting import (
     format_duration,
@@ -41,18 +71,12 @@ from src.ui.formatting import (
 )
 from src.ui.photo_ui import (
     bump_new_catch_photo_nonce,
-    cleanup_deleted_catch_photos,
+    clear_photo_cache,
     render_catch_photo_card,
     render_catch_photo_editor_controls,
     render_new_catch_photo_uploader,
-    resolve_photo_for_catch_edit,
-    upload_optional_catch_photo,
 )
 from src.utils.moon import calculate_moon_details, format_moon_label
-from src.utils.weather import CatchEnvironment, UrlOpener, enrich_catch_environment
-
-NONE_OPTION = "— None —"
-ADD_NEW_OPTION = "+ Add new..."
 
 
 def _combine_today_time(picked_time: time) -> str:
@@ -60,167 +84,6 @@ def _combine_today_time(picked_time: time) -> str:
     now = datetime.now()
     combined = datetime.combine(now.date(), picked_time)
     return combined.isoformat(timespec="minutes")
-
-
-def _combine_date_and_time(picked_date: date, picked_time: time) -> str:
-    """Combine a selected date and HH:MM time into a canonical ISO minute string."""
-    return _format_iso_minute(datetime.combine(picked_date, picked_time))
-
-
-def _parse_iso_dt(value: str | None) -> datetime | None:
-    if not value:
-        return None
-    return datetime.fromisoformat(value)
-
-
-def _format_iso_minute(dt: datetime) -> str:
-    return dt.replace(second=0, microsecond=0).isoformat(timespec="minutes")
-
-
-def build_optional_select_options(
-    known_values: list[str],
-    current_value: str | None = None,
-) -> tuple[list[str], int]:
-    """Build dropdown options [None, *known, Add new...] and default selection index."""
-    cleaned_map: dict[str, str] = {}
-    for raw in known_values:
-        cleaned = raw.strip()
-        if cleaned and cleaned.casefold() not in cleaned_map:
-            cleaned_map[cleaned.casefold()] = cleaned
-
-    current_clean = current_value.strip() if current_value else ""
-    if current_clean and current_clean.casefold() not in cleaned_map:
-        cleaned_map[current_clean.casefold()] = current_clean
-
-    sorted_values = sorted(cleaned_map.values(), key=str.casefold)
-    options = [NONE_OPTION, *sorted_values, ADD_NEW_OPTION]
-
-    if not current_clean:
-        return options, 0
-
-    target_key = current_clean.casefold()
-    for idx, opt in enumerate(options):
-        if opt.casefold() == target_key:
-            return options, idx
-    return options, 0
-
-
-def resolve_optional_select_value(choice: str, custom_text: str = "") -> str | None:
-    """Resolve an optional selectbox choice (plus custom input) into a clean value or None."""
-    if choice == NONE_OPTION:
-        return None
-    if choice == ADD_NEW_OPTION:
-        cleaned = custom_text.strip()
-        return cleaned if cleaned else None
-    cleaned = choice.strip()
-    return cleaned if cleaned else None
-
-
-def format_bait_rig_caption(bait: str | None, rig: str | None) -> str | None:
-    """Build a subtle catch-card caption for saved bait/rig values, or None if both unset."""
-    parts: list[str] = []
-    if bait and bait.strip():
-        parts.append(f"Bait: {bait.strip()}")
-    if rig and rig.strip():
-        parts.append(f"Rig: {rig.strip()}")
-    return " • ".join(parts) if parts else None
-
-
-def format_weather_caption(catch: dict[str, Any]) -> str | None:
-    """Build a compact catch-card weather caption, or None if no weather fields are saved."""
-    parts: list[str] = []
-    pressure = catch.get("air_pressure_hpa")
-    trend = catch.get("pressure_trend")
-    if pressure is not None:
-        pressure_str = f"{float(pressure):.1f} hPa"
-        if trend:
-            pressure_str = f"{pressure_str} ({trend})"
-        parts.append(pressure_str)
-
-    wind_dir = catch.get("wind_direction")
-    wind_speed = catch.get("wind_speed_mph")
-    if wind_dir and wind_speed is not None:
-        parts.append(f"Wind: {wind_dir} {float(wind_speed):.1f} mph")
-    elif wind_speed is not None:
-        parts.append(f"Wind: {float(wind_speed):.1f} mph")
-    elif wind_dir:
-        parts.append(f"Wind: {wind_dir}")
-
-    temp_c = catch.get("temperature_c")
-    if temp_c is not None:
-        parts.append(f"{float(temp_c):.1f}°C")
-
-    return " • ".join(parts) if parts else None
-
-
-def resolve_environment_for_new_catch(
-    lake_name: str,
-    caught_at: str,
-    *,
-    db_path: Path | str | None = None,
-    now: datetime | None = None,
-    opener: UrlOpener | None = None,
-) -> tuple[dict[str, Any], str | None]:
-    """Fetch non-blocking weather + moonrise/moonset kwargs for a newly logged catch."""
-    loc = get_lake_location(lake_name, db_path=db_path)
-    if loc is None:
-        return (
-            CatchEnvironment().to_db_kwargs(),
-            f"No coordinates saved for '{lake_name}' — add them in Conditions or Dev Tools to auto-fill weather.",
-        )
-
-    env = enrich_catch_environment(
-        caught_at,
-        float(loc["latitude"]),
-        float(loc["longitude"]),
-        now=now,
-        opener=opener,
-    )
-    notice = (
-        None
-        if env.weather_fetched
-        else "Weather offline or timed out — catch saved! Use Backfill in Dev Tools later."
-    )
-    return env.to_db_kwargs(), notice
-
-
-def resolve_environment_for_catch_edit(
-    lake_name: str,
-    old_caught_at: str,
-    new_caught_at: str,
-    *,
-    db_path: Path | str | None = None,
-    now: datetime | None = None,
-    opener: UrlOpener | None = None,
-) -> tuple[dict[str, Any], str | None]:
-    """Recalculate weather + moonrise/moonset only when caught_at changes.
-
-    Returns an empty dict when caught_at is unchanged so update_catch() preserves existing
-    automated fields via sentinel defaults. Clears stale weather to None if offline/unconfigured.
-    """
-    if new_caught_at == old_caught_at:
-        return {}, None
-
-    loc = get_lake_location(lake_name, db_path=db_path)
-    if loc is None:
-        return (
-            CatchEnvironment().to_db_kwargs(),
-            f"Catch time updated — cleared stale weather (no coordinates saved for '{lake_name}').",
-        )
-
-    env = enrich_catch_environment(
-        new_caught_at,
-        float(loc["latitude"]),
-        float(loc["longitude"]),
-        now=now,
-        opener=opener,
-    )
-    notice = (
-        None
-        if env.weather_fetched
-        else "Catch time updated offline — cleared stale weather (use Backfill in Dev Tools later)."
-    )
-    return env.to_db_kwargs(), notice
 
 
 def _render_optional_tackle_picker(
@@ -326,9 +189,11 @@ def _render_active_session_editor(
                 f"Deleting this active session will also remove **{stint_count}** swim stint(s) and **{catch_count}** catch(es)."
             )
             if st.button("Confirm Delete Session", type="primary", key=f"log_sess_confirm_del_{session_id}"):
-                photo_keys = get_photo_keys_for_session(session_id, db_path=db_path)
-                delete_session(session_id, db_path=db_path)
-                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
+                delete_session_with_media(
+                    session_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"log_edit_sess_{session_id}", None)
                 st.session_state.pop(f"log_confirm_del_sess_{session_id}", None)
                 st.rerun()
@@ -410,9 +275,11 @@ def _render_active_stint_editor(
                     f"in this stint (no previous stint exists in this session)."
                 )
             if st.button("Confirm Delete Stint", type="primary", key=f"log_stint_confirm_del_{stint_id}"):
-                photo_keys = get_photo_keys_for_stint(stint_id, db_path=db_path)
-                delete_swim_stint(stint_id, db_path=db_path)
-                cleanup_deleted_catch_photos(photo_keys, db_path=db_path)
+                delete_stint_with_media(
+                    stint_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"log_edit_stint_{stint_id}", None)
                 st.session_state.pop(f"log_confirm_del_stint_{stint_id}", None)
                 st.rerun()
@@ -442,15 +309,9 @@ def _render_log_catch_editor(
         m_yes, m_no = st.columns(2)
         with m_yes:
             if st.button(f"Yes — Move to {matched_stint['swim_name']}", type="primary", use_container_width=True, key=f"log_cm_yes_{catch_id}"):
-                update_catch(
+                edit_catch_record(
                     catch_id=catch_id,
-                    carp_type=catch["carp_type"],
-                    rod=catch["rod"],
-                    weight_grams=int(catch["weight_grams"]),
                     swim_name=matched_stint["swim_name"],
-                    caught_at=catch["caught_at"],
-                    description=catch.get("description") or "",
-                    notes=catch.get("notes") or "",
                     swim_stint_id=int(matched_stint["id"]),
                     db_path=db_path,
                 )
@@ -558,19 +419,7 @@ def _render_log_catch_editor(
                         None,
                     )
                     target_stint_id = matching_stint["id"] if matching_stint else catch.get("swim_stint_id")
-                    env_kwargs, env_notice = resolve_environment_for_catch_edit(
-                        lake_name=catch["lake_name"],
-                        old_caught_at=catch["caught_at"],
-                        new_caught_at=new_caught_at,
-                        db_path=db_path,
-                    )
-                    photo_kwargs, obsolete_keys, photo_notice = resolve_photo_for_catch_edit(
-                        existing_photo_key=catch.get("photo_key"),
-                        new_raw_bytes=new_photo_bytes,
-                        remove_photo=remove_photo,
-                        db_path=db_path,
-                    )
-                    outcome = update_catch(
+                    result = edit_catch_record(
                         catch_id=catch_id,
                         carp_type=carp_type,
                         rod=rod,
@@ -580,20 +429,18 @@ def _render_log_catch_editor(
                         description=desc_val,
                         notes=notes_val,
                         swim_stint_id=target_stint_id,
-                        db_path=db_path,
                         bait=new_bait,
                         rig=new_rig,
-                        **env_kwargs,
-                        **photo_kwargs,
+                        photo_bytes=new_photo_bytes,
+                        remove_photo=remove_photo,
+                        db_path=db_path,
+                        on_photos_deleted=clear_photo_cache,
                     )
-                    cleanup_deleted_catch_photos(obsolete_keys, db_path=db_path)
-                    if env_notice:
-                        st.toast(env_notice)
-                    if photo_notice:
-                        st.toast(photo_notice)
-                    if outcome["stint_mismatch"]:
+                    for notice in result.notices:
+                        st.toast(notice)
+                    if result.stint_mismatch:
                         st.session_state[mismatch_key] = {
-                            "matched_stint": outcome["stint_mismatch"],
+                            "matched_stint": result.stint_mismatch,
                             "caught_at": new_caught_at,
                         }
                         st.rerun()
@@ -614,9 +461,11 @@ def _render_log_catch_editor(
         if st.session_state.get(f"log_confirm_del_catch_{catch_id}"):
             st.warning("Permanently delete this catch?")
             if st.button("Confirm Delete Catch", type="primary", key=f"log_ce_confirm_del_{catch_id}"):
-                old_photo_key = catch.get("photo_key")
-                delete_catch(catch_id, db_path=db_path)
-                cleanup_deleted_catch_photos([old_photo_key], db_path=db_path)
+                delete_catch_with_media(
+                    catch_id,
+                    db_path=db_path,
+                    on_photos_deleted=clear_photo_cache,
+                )
                 st.session_state.pop(f"log_edit_catch_{catch_id}", None)
                 st.session_state.pop(f"log_confirm_del_catch_{catch_id}", None)
                 st.rerun()
@@ -784,25 +633,24 @@ def render_log_tab(
         window_str = format_time_window(matched_stint["started_at"], matched_stint["ended_at"])
         st.warning(
             f"Catch time **{pending['caught_at'][-5:]}** falls inside an earlier swim stint: "
-            f"**{matched_stint['swim_name']}** ({window_str}). Should this catch be logged under "
+            f"**{matched_stint['swim_name']}** ({window_str}). Move this catch to "
             f"**{matched_stint['swim_name']}** instead of **{pending['chosen_swim']}**?"
         )
         c_yes, c_no = st.columns(2)
         with c_yes:
-            if st.button(f"Yes — Log in {matched_stint['swim_name']}", type="primary", use_container_width=True):
-                payload = pending["payload"]
-                payload["swim_name"] = matched_stint["swim_name"]
-                payload["swim_stint_id"] = matched_stint["id"]
-                log_catch(**payload, db_path=db_path)
+            if st.button(f"Yes — Move to {matched_stint['swim_name']}", type="primary", use_container_width=True):
+                edit_catch_record(
+                    catch_id=int(pending["catch_id"]),
+                    swim_name=matched_stint["swim_name"],
+                    swim_stint_id=int(matched_stint["id"]),
+                    db_path=db_path,
+                )
                 del st.session_state["pending_catch_mismatch"]
-                st.toast("Catch saved under earlier swim!")
+                st.toast("Catch moved to earlier swim!")
                 st.rerun()
         with c_no:
             if st.button(f"No — Keep {pending['chosen_swim']}", use_container_width=True):
-                payload = pending["payload"]
-                log_catch(**payload, db_path=db_path)
                 del st.session_state["pending_catch_mismatch"]
-                st.toast("Catch saved!")
                 st.rerun()
         return
 
@@ -902,61 +750,41 @@ def render_log_tab(
             st.error("Weight must be greater than zero.")
             return
 
-        stint_for_time = find_stint_for_timestamp(session_id, caught_at_iso, db_path=db_path)
         chosen_stint_id = (
             active_stint["id"]
             if (active_stint and selected_swim == active_stint["swim_name"])
             else None
         )
 
-        env_kwargs, env_notice = resolve_environment_for_new_catch(
+        result = create_catch_record(
+            session_id=session_id,
             lake_name=lake_name,
+            swim_name=selected_swim,
+            carp_type=carp_type,
+            rod=rod,
+            weight_grams=weight_grams,
             caught_at=caught_at_iso,
-            db_path=db_path,
-        )
-        photo_key, photo_notice = upload_optional_catch_photo(
-            new_photo_bytes,
+            swim_stint_id=chosen_stint_id,
+            description=description,
+            notes=notes,
+            bait=selected_bait,
+            rig=selected_rig,
+            photo_bytes=new_photo_bytes,
             db_path=db_path,
         )
         if new_photo_bytes:
             bump_new_catch_photo_nonce(st.session_state)
 
-        payload = {
-            "session_id": session_id,
-            "lake_name": lake_name,
-            "swim_name": selected_swim,
-            "carp_type": carp_type,
-            "rod": rod,
-            "weight_grams": weight_grams,
-            "caught_at": caught_at_iso,
-            "swim_stint_id": chosen_stint_id,
-            "moon_illumination_pct": moon_info["illumination_pct"],
-            "moon_phase": moon_info["phase_name"],
-            "description": description,
-            "notes": notes,
-            "bait": selected_bait,
-            "rig": selected_rig,
-            "photo_key": photo_key,
-            **env_kwargs,
-        }
-
-        if stint_for_time and stint_for_time["swim_name"] != selected_swim:
+        st.toast(f"Logged {carp_type} carp on {rod} rod!")
+        for notice in result.notices:
+            st.toast(notice)
+        if result.stint_mismatch:
             st.session_state["pending_catch_mismatch"] = {
-                "matched_stint": stint_for_time,
+                "catch_id": int(result.catch["id"]),
+                "matched_stint": result.stint_mismatch,
                 "chosen_swim": selected_swim,
                 "caught_at": caught_at_iso,
-                "payload": payload,
             }
-            if photo_notice:
-                st.toast(photo_notice)
-            st.rerun()
-
-        log_catch(**payload, db_path=db_path)
-        st.toast(f"Logged {carp_type} carp on {rod} rod!")
-        if env_notice:
-            st.toast(env_notice)
-        if photo_notice:
-            st.toast(photo_notice)
         st.rerun()
 
     # --- 5. RECENT CATCHES IN ACTIVE SESSION ---
