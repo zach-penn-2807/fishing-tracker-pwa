@@ -20,14 +20,6 @@ from src.database.db import (
     get_tackle_options,
     query_catches,
 )
-from src.ui.formatting import (
-    GRAMS_PER_OZ,
-    OZ_PER_LB,
-    format_carp_ratio,
-    format_weight,
-    kg_to_grams,
-    normalize_weight_unit,
-)
 from src.utils.analytics import (
     UNSPECIFIED_LABEL,
     AnalyticsSnapshot,
@@ -42,6 +34,14 @@ from src.utils.analytics_charts import (
     build_pb_progression_chart,
     build_swim_efficiency_chart,
     build_weight_distribution_chart,
+)
+from src.utils.formatting import (
+    GRAMS_PER_OZ,
+    OZ_PER_LB,
+    format_carp_ratio,
+    format_weight,
+    kg_to_grams,
+    normalize_weight_unit,
 )
 from src.utils.nlq import (
     GeminiConfig,

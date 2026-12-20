@@ -9,18 +9,18 @@ from collections.abc import Sequence
 
 import plotly.graph_objects as go
 
-from src.ui.formatting import (
-    GRAMS_PER_OZ,
-    OZ_PER_LB,
-    format_weight,
-    grams_to_kg,
-    normalize_weight_unit,
-)
 from src.utils.analytics import (
     BaitRigCell,
     CategoryStat,
     HourlyBiteBucket,
     PBPoint,
+)
+from src.utils.formatting import (
+    GRAMS_PER_OZ,
+    OZ_PER_LB,
+    format_weight,
+    grams_to_kg,
+    normalize_weight_unit,
 )
 
 CHART_THEME: dict[str, str] = {
