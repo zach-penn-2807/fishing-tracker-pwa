@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, MutableMapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,6 @@ import streamlit as st
 
 from src.database.db import (
     get_all_sessions,
-    get_all_swim_stints,
     get_known_baits,
     get_known_lakes,
     get_known_rigs,
@@ -20,17 +18,33 @@ from src.database.db import (
     query_catches,
     summarize_catches,
 )
+from src.services.analytics_service import (
+    ALL_LAKES_OPTION,
+    DEMO_NLQ_MAX_QUESTIONS,
+    DEMO_NLQ_USED_COUNT_KEY,
+    NLQ_ACTIVE_PAYLOAD_KEY,
+    NLQ_QUESTION_INPUT_KEY,
+    NLQ_TRANSIENT_STATE_KEYS,
+    ComparisonSide,
+    build_analytics_lake_options,
+    build_comparison_summary,
+    build_nlq_scope_id,
+    clear_nlq_state,
+    format_effort_kpis,
+    get_demo_nlq_remaining,
+    load_analytics_snapshot,
+    resolve_active_nlq_result,
+    resolve_selected_lake_scope,
+    submit_nlq_preset,
+    submit_nlq_question,
+)
 from src.ui.formatting import (
     format_carp_ratio,
     format_weight,
     kg_to_grams,
     lb_oz_to_grams,
 )
-from src.utils.analytics import (
-    AnalyticsSnapshot,
-    EffortSummary,
-    build_analytics_snapshot,
-)
+from src.utils.analytics import AnalyticsSnapshot
 from src.utils.analytics_charts import (
     CHART_THEME,
     build_bait_rig_heatmap,
@@ -41,255 +55,31 @@ from src.utils.analytics_charts import (
     build_weight_distribution_chart,
 )
 from src.utils.moon import MOON_PHASES, format_moon_label
-from src.utils.nlq import GeminiConfig, NLQQuerySpec, load_gemini_config
-from src.utils.nlq_engine import (
-    NLQ_PRESETS,
-    NLQExecutionResult,
-    ask_logbook,
-    execute_nlq_spec,
-    run_nlq_preset,
-)
+from src.utils.nlq import load_gemini_config
+from src.utils.nlq_engine import NLQ_PRESETS
 
-ALL_LAKES_OPTION = "All Lakes"
-DEMO_NLQ_MAX_QUESTIONS = 3
 _PLOTLY_CONFIG: dict[str, Any] = {"displayModeBar": False}
 
-NLQ_ACTIVE_PAYLOAD_KEY = "nlq_active_payload"
-NLQ_QUESTION_INPUT_KEY = "nlq_question_input"
-DEMO_NLQ_USED_COUNT_KEY = "demo_nlq_questions_used"
-
-NLQ_TRANSIENT_STATE_KEYS: tuple[str, ...] = (
-    NLQ_ACTIVE_PAYLOAD_KEY,
-    NLQ_QUESTION_INPUT_KEY,
-)
-
-
-def build_analytics_lake_options(lakes: list[str]) -> list[str]:
-    """Build the top-level Explore scope selector options."""
-    return [ALL_LAKES_OPTION, *lakes]
-
-
-def resolve_selected_lake_scope(selected_option: str | None) -> str | None:
-    """Convert the scope selector label into a lake_name filter (None for All Lakes)."""
-    if not selected_option or selected_option == ALL_LAKES_OPTION:
-        return None
-    return selected_option
-
-
-def load_analytics_snapshot(
-    lake_name: str | None = None,
-    db_path: Path | str | None = None,
-) -> AnalyticsSnapshot:
-    """Load sessions, stints, and catches in 3 bulk queries and build an AnalyticsSnapshot."""
-    sessions = get_all_sessions(db_path=db_path)
-    stints = get_all_swim_stints(lake_name=lake_name, db_path=db_path)
-    catches = query_catches(lake_name=lake_name, db_path=db_path)
-    return build_analytics_snapshot(sessions, stints, catches, lake_name=lake_name)
-
-
-def format_effort_kpis(
-    summary: EffortSummary,
-    primary_unit: str = "lb",
-) -> dict[str, str]:
-    """Format an EffortSummary into ready-to-display metric labels."""
-    pb_str = (
-        format_weight(summary.personal_best_grams, primary_unit, show_secondary=False)
-        if summary.personal_best_grams
-        else "—"
-    )
-    avg_str = (
-        format_weight(summary.average_weight_grams, primary_unit, show_secondary=False)
-        if summary.average_weight_grams
-        else "—"
-    )
-    hours_str = f"{summary.total_hours_fished:.1f}h" if summary.closed_sessions else "—"
-    hpf_str = f"{summary.hours_per_fish:.1f}h" if summary.hours_per_fish is not None else "—"
-    blank_str = f"{summary.blank_rate_pct:.1f}%" if summary.blank_rate_pct is not None else "—"
-
-    open_note = ""
-    if summary.open_sessions_excluded == 1:
-        open_note = (
-            "1 active session is excluded from closed effort stats "
-            "(Hours Fished, Hours / Fish, and Blank Rate)."
-        )
-    elif summary.open_sessions_excluded > 1:
-        open_note = (
-            f"{summary.open_sessions_excluded} active sessions are excluded from closed effort stats "
-            "(Hours Fished, Hours / Fish, and Blank Rate)."
-        )
-
-    return {
-        "total_catches": str(summary.total_catches),
-        "total_hours_fished": hours_str,
-        "hours_per_fish": hpf_str,
-        "blank_rate_pct": blank_str,
-        "personal_best": pb_str,
-        "average_weight": avg_str,
-        "ratio": format_carp_ratio(summary.mirror_count, summary.common_count),
-        "open_sessions_note": open_note,
-    }
-
-
-def build_nlq_scope_id(db_path: Path | str | None, *, is_demo_mode: bool = False) -> str:
-    """Derive a stable environment scope identifier so NLQ caches never cross DB boundaries."""
-    prefix = "demo" if is_demo_mode else "env"
-    target = str(Path(db_path).resolve()) if db_path is not None else "live_default"
-    return f"{prefix}:{target}"
-
-
-def get_demo_nlq_remaining(
-    state: MutableMapping[str, Any],
-    *,
-    is_demo_mode: bool,
-) -> int | None:
-    """Return remaining live AI questions for Demo Mode, or None when uncapped (Live/Test)."""
-    if not is_demo_mode:
-        return None
-    used = int(state.get(DEMO_NLQ_USED_COUNT_KEY, 0))
-    return max(0, DEMO_NLQ_MAX_QUESTIONS - used)
-
-
-def clear_nlq_state(state: MutableMapping[str, Any]) -> None:
-    """Clear the currently displayed NLQ result while preserving Demo quota accounting."""
-    state.pop(NLQ_ACTIVE_PAYLOAD_KEY, None)
-
-
-def submit_nlq_preset(
-    state: MutableMapping[str, Any],
-    preset_id: str,
-    *,
-    db_path: Path | str | None,
-    primary_unit: str = "lb",
-) -> NLQExecutionResult:
-    """Run a local zero-API-call preset chip and store its spec for live unit-aware rerenders."""
-    result = run_nlq_preset(preset_id, db_path=db_path, primary_unit=primary_unit)
-    state[NLQ_ACTIVE_PAYLOAD_KEY] = {
-        "source": "preset",
-        "question": result.question,
-        "spec": result.spec,
-        "from_cache": False,
-        "error": None,
-        "error_code": None,
-    }
-    return result
-
-
-def submit_nlq_question(
-    state: MutableMapping[str, Any],
-    question: str,
-    *,
-    db_path: Path | str | None,
-    primary_unit: str = "lb",
-    is_demo_mode: bool = False,
-    config: GeminiConfig | None = None,
-    today_uk: str | None = None,
-    use_cache: bool = True,
-    llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
-    | None = None,
-) -> NLQExecutionResult:
-    """Submit a live NLQ question with per-session Demo Mode rate limiting."""
-    remaining = get_demo_nlq_remaining(state, is_demo_mode=is_demo_mode)
-    if remaining is not None and remaining <= 0:
-        limit_msg = (
-            f"Demo Mode includes {DEMO_NLQ_MAX_QUESTIONS} live AI questions per session. "
-            "All 5 instant preset buttons remain unlimited!"
-        )
-        state[NLQ_ACTIVE_PAYLOAD_KEY] = {
-            "source": "ai",
-            "question": question.strip(),
-            "spec": None,
-            "from_cache": False,
-            "error": limit_msg,
-            "error_code": "demo_limit_reached",
-        }
-        return NLQExecutionResult(
-            question=question.strip(),
-            source="ai",
-            spec=None,
-            is_supported=False,
-            answer=limit_msg,
-            filter_pills=(),
-            matched_catches=(),
-            total_matched=0,
-            effort_safe=False,
-            figure=None,
-            error=limit_msg,
-            error_code="demo_limit_reached",
-        )
-
-    scope_id = build_nlq_scope_id(db_path, is_demo_mode=is_demo_mode)
-    result = ask_logbook(
-        question,
-        db_path=db_path,
-        scope_id=scope_id,
-        primary_unit=primary_unit,
-        config=config,
-        today_uk=today_uk,
-        use_cache=use_cache,
-        llm_caller=llm_caller,
-    )
-
-    should_charge_demo = (
-        is_demo_mode
-        and not result.from_cache
-        and result.error_code not in {"empty_question", "not_configured"}
-    )
-    if should_charge_demo:
-        state[DEMO_NLQ_USED_COUNT_KEY] = int(state.get(DEMO_NLQ_USED_COUNT_KEY, 0)) + 1
-
-    state[NLQ_ACTIVE_PAYLOAD_KEY] = {
-        "source": "ai",
-        "question": result.question,
-        "spec": result.spec,
-        "from_cache": result.from_cache,
-        "error": result.error,
-        "error_code": result.error_code,
-    }
-    return result
-
-
-def resolve_active_nlq_result(
-    state: MutableMapping[str, Any],
-    *,
-    db_path: Path | str | None,
-    primary_unit: str = "lb",
-) -> NLQExecutionResult | None:
-    """Re-execute the active NLQQuerySpec live so unit switches and new catches stay fresh."""
-    payload = state.get(NLQ_ACTIVE_PAYLOAD_KEY)
-    if not isinstance(payload, dict):
-        return None
-
-    spec = payload.get("spec")
-    question = str(payload.get("question") or "")
-    source = "preset" if payload.get("source") == "preset" else "ai"
-    error = payload.get("error")
-    error_code = payload.get("error_code")
-
-    if error or not isinstance(spec, NLQQuerySpec):
-        return NLQExecutionResult(
-            question=question,
-            source=source,
-            spec=None,
-            is_supported=False,
-            answer=str(error or "AI search is temporarily unavailable."),
-            filter_pills=(),
-            matched_catches=(),
-            total_matched=0,
-            effort_safe=False,
-            figure=None,
-            from_cache=bool(payload.get("from_cache")),
-            error=str(error) if error else None,
-            error_code=str(error_code) if error_code else None,
-        )
-
-    return execute_nlq_spec(
-        spec,
-        db_path=db_path,
-        primary_unit=primary_unit,
-        question=question,
-        source=source,
-        from_cache=bool(payload.get("from_cache")),
-    )
+__all__ = [
+    "ALL_LAKES_OPTION",
+    "DEMO_NLQ_MAX_QUESTIONS",
+    "DEMO_NLQ_USED_COUNT_KEY",
+    "NLQ_ACTIVE_PAYLOAD_KEY",
+    "NLQ_QUESTION_INPUT_KEY",
+    "NLQ_TRANSIENT_STATE_KEYS",
+    "build_analytics_lake_options",
+    "build_comparison_summary",
+    "build_nlq_scope_id",
+    "clear_nlq_state",
+    "format_effort_kpis",
+    "get_demo_nlq_remaining",
+    "load_analytics_snapshot",
+    "render_analytics_tab",
+    "resolve_active_nlq_result",
+    "resolve_selected_lake_scope",
+    "submit_nlq_preset",
+    "submit_nlq_question",
+]
 
 
 def _render_chart(fig: go.Figure, *, key: str) -> None:
@@ -393,9 +183,8 @@ def _render_ask_logbook_section(
                 )
 
 
-def _render_summary_card(title: str, catches: list[dict[str, Any]], primary_unit: str) -> None:
-    """Render a reusable summary block for a filtered set or comparison side."""
-    stats = summarize_catches(catches)
+def _render_stats_card(title: str, stats: dict[str, Any], primary_unit: str) -> None:
+    """Render a reusable metric card from a summarize_catches()-compatible dict."""
     with st.container(border=True):
         st.markdown(f"**{title}**")
         c1, c2, c3 = st.columns(3)
@@ -419,6 +208,27 @@ def _render_summary_card(title: str, catches: list[dict[str, Any]], primary_unit
             for rod, info in stats["rods"].items()
         ]
         st.caption("Rods — " + " • ".join(rod_bits))
+
+
+def _render_summary_card(title: str, catches: list[dict[str, Any]], primary_unit: str) -> None:
+    """Render a reusable summary block for a filtered set."""
+    _render_stats_card(title, summarize_catches(catches), primary_unit)
+
+
+def _render_comparison_side_card(side: ComparisonSide, primary_unit: str) -> None:
+    """Render one side of a Compare A vs B ComparisonSummary."""
+    _render_stats_card(
+        side.label,
+        {
+            "total": side.total,
+            "mirrors": side.mirrors,
+            "commons": side.commons,
+            "max_grams": side.max_grams,
+            "avg_grams": side.avg_grams,
+            "rods": side.rods,
+        },
+        primary_unit,
+    )
 
 
 def _render_effort_overview(snapshot: AnalyticsSnapshot, primary_unit: str) -> None:
@@ -660,11 +470,13 @@ def render_analytics_tab(
                 index=1 if len(all_swims) > 1 else 0,
                 key="cmp_swim_b",
             )
-            _render_summary_card(f"Swim A: {swim_a}", query_catches(swim_name=swim_a, db_path=db_path), primary_unit)
-            _render_summary_card(f"Swim B: {swim_b}", query_catches(swim_name=swim_b, db_path=db_path), primary_unit)
+            comparison = build_comparison_summary("swim", swim_a, swim_b, db_path=db_path)
+            _render_comparison_side_card(comparison.side_a, primary_unit)
+            _render_comparison_side_card(comparison.side_b, primary_unit)
     else:
         m_col1, m_col2 = st.columns(2)
         moon_a = m_col1.selectbox("Moon Phase A", options=MOON_PHASES, index=0, key="cmp_moon_a")
         moon_b = m_col2.selectbox("Moon Phase B", options=MOON_PHASES, index=4, key="cmp_moon_b")
-        _render_summary_card(f"Moon A: {moon_a}", query_catches(moon_phase=moon_a, db_path=db_path), primary_unit)
-        _render_summary_card(f"Moon B: {moon_b}", query_catches(moon_phase=moon_b, db_path=db_path), primary_unit)
+        comparison = build_comparison_summary("moon", moon_a, moon_b, db_path=db_path)
+        _render_comparison_side_card(comparison.side_a, primary_unit)
+        _render_comparison_side_card(comparison.side_b, primary_unit)
