@@ -20,7 +20,6 @@ from src.database.db import (
     get_known_lakes,
     init_db,
     query_catches,
-    upsert_lake_location,
 )
 from src.database.demo_sandbox import (
     clear_demo_sandbox,
@@ -34,6 +33,12 @@ from src.database.env import (
     get_environment_label,
    is_database_empty,
     resolve_db_path,
+)
+from src.services.lake_service import (
+    can_run_weather_backfill,
+    format_backfill_summary,
+    save_lake_location_from_postcode,
+    save_lake_location_manual,
 )
 from src.ui.analytics_tab import NLQ_TRANSIENT_STATE_KEYS
 from src.ui.auth_cookie import queue_clear_owner_cookie, queue_set_owner_cookie
@@ -63,12 +68,7 @@ from src.utils.notifications import (
     notify_owner_login_success,
 )
 from src.utils.seeder import seed_test_database
-from src.utils.weather import (
-    BackfillReport,
-    backfill_missing_environment,
-    lookup_uk_postcode,
-    round_privacy_coords,
-)
+from src.utils.weather import backfill_missing_environment
 
 TEST_MODE_STATE_KEY = "is_test_mode"
 OWNER_UNLOCKED_STATE_KEY = "is_owner_unlocked"
@@ -116,68 +116,6 @@ def can_switch_environment(is_demo_mode: bool) -> bool:
 def can_mutate_sandbox_data(is_test_mode: bool, is_demo_mode: bool = False) -> bool:
     """Return True only in Test or Demo mode; destructive seed/clear actions stay locked out of Live."""
     return bool(is_test_mode or is_demo_mode)
-
-
-def can_run_weather_backfill(is_demo_mode: bool) -> bool:
-    """Disable bulk Open-Meteo backfills in Public Demo Mode (demo data is pre-seeded)."""
-    return not is_demo_mode
-
-
-def save_lake_location_from_postcode(
-    lake_name: str,
-    postcode: str,
-    *,
-    db_path: Path | str | None = None,
-    opener: UrlOpener | None = None,
-) -> dict[str, Any]:
-    """Resolve a UK outward/full postcode to privacy-rounded coords and save to lake_locations."""
-    clean_lake = lake_name.strip()
-    if not clean_lake:
-        raise ValueError("Please enter a lake name.")
-    resolved = lookup_uk_postcode(postcode, opener=opener)
-    return upsert_lake_location(
-        clean_lake,
-        resolved["latitude"],
-        resolved["longitude"],
-        db_path=db_path,
-    )
-
-
-def save_lake_location_manual(
-    lake_name: str,
-    latitude: float,
-    longitude: float,
-    *,
-    db_path: Path | str | None = None,
-) -> dict[str, Any]:
-    """Round manual coordinates to ~1.1 km swim-privacy precision and save to lake_locations."""
-    clean_lake = lake_name.strip()
-    if not clean_lake:
-        raise ValueError("Please enter a lake name.")
-    lat, lon = round_privacy_coords(latitude, longitude)
-    return upsert_lake_location(clean_lake, lat, lon, db_path=db_path)
-
-
-def format_backfill_summary(report: BackfillReport) -> str:
-    """Format a BackfillReport into a concise plain-English summary for the Dev Tools UI."""
-    if report.total_candidates == 0:
-        return "All catches already have weather and lunar data."
-
-    parts = [
-        f"Updated weather for {report.weather_updated} catch(es) "
-        f"and moonrise/moonset for {report.moon_updated} catch(es) "
-        f"({report.api_calls} API call(s))."
-    ]
-    if report.failed_weather:
-        parts.append(
-            f"{report.failed_weather} weather lookup(s) failed or timed out (retry when online)."
-        )
-    if report.skipped_no_location:
-        lakes_str = ", ".join(report.unconfigured_lakes)
-        parts.append(
-            f"Skipped {report.skipped_no_location} catch(es) with no saved lake coordinates ({lakes_str})."
-        )
-    return " ".join(parts)
 
 
 def format_storage_status(

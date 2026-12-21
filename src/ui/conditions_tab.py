@@ -2,30 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
 
 import streamlit as st
 
-from src.database.db import (
-    get_all_lake_locations,
-    get_known_lakes,
-    get_lake_location,
-)
-from src.ui.dev_tools_page import (
+from src.services.lake_service import (
+    build_conditions_lake_options,
+    format_lunar_time_utc,
+    format_slider_day_label,
+    load_lake_conditions_report,
     save_lake_location_from_postcode,
     save_lake_location_manual,
 )
 from src.utils.conditions import (
     SLIDER_MAX_DAYS,
     SLIDER_MIN_DAYS,
-    ConditionsReport,
-    build_conditions_report,
-    resolve_slider_datetime,
 )
 from src.utils.moon import format_moon_label
-from src.utils.weather import UrlOpener, fetch_conditions_window
 
 _LIKELIHOOD_BADGE = {
     "Peak": "🔥 Peak",
@@ -34,76 +27,6 @@ _LIKELIHOOD_BADGE = {
     "Low": "🔵 Low",
     "Unavailable (Offline)": "📡 Unavailable (Offline)",
 }
-
-
-def build_conditions_lake_options(db_path: Path | str | None = None) -> list[str]:
-    """Return sorted, case-insensitively deduplicated lakes from sessions and lake_locations."""
-    merged: dict[str, str] = {}
-    for loc in get_all_lake_locations(db_path=db_path):
-        name = str(loc["lake"]).strip()
-        if name and name.casefold() not in merged:
-            merged[name.casefold()] = name
-    for lake in get_known_lakes(db_path=db_path):
-        name = str(lake).strip()
-        if name and name.casefold() not in merged:
-            merged[name.casefold()] = name
-    return sorted(merged.values(), key=str.casefold)
-
-
-def format_slider_day_label(day_offset: int, *, now: datetime | None = None) -> str:
-    """Format a -7..+7 day slider offset into a clear bankside label."""
-    base_utc = (
-        now.astimezone(UTC)
-        if now is not None and now.tzinfo is not None
-        else (now.replace(tzinfo=UTC) if now is not None else datetime.now(UTC))
-    )
-    target = base_utc + timedelta(days=int(day_offset))
-    date_part = target.strftime("%a %d %b")
-    if day_offset == 0:
-        return f"Today (Now — {date_part})"
-    sign = "+" if day_offset > 0 else ""
-    unit = "day" if abs(day_offset) == 1 else "days"
-    return f"{sign}{day_offset} {unit} ({date_part})"
-
-
-def format_lunar_time_utc(iso_timestamp: str | None) -> str:
-    """Format an ISO-8601 UTC moonrise/moonset string as 'HH:MM UTC', or 'None today'."""
-    if not iso_timestamp:
-        return "None today"
-    dt = datetime.fromisoformat(iso_timestamp)
-    dt_utc = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
-    return dt_utc.strftime("%H:%M UTC")
-
-
-def load_lake_conditions_report(
-    lake_name: str,
-    day_offset: int = 0,
-    *,
-    db_path: Path | str | None = None,
-    now: datetime | None = None,
-    opener: UrlOpener | None = None,
-    use_cache: bool = True,
-) -> tuple[dict[str, Any] | None, ConditionsReport | None]:
-    """Load saved coordinates and build a ConditionsReport (or (None, None) if unconfigured).
-
-    Uses a single 15-minute cached 22-day Open-Meteo window so scrubbing the -7..+7 slider
-    makes zero extra API calls. Gracefully degrades to offline lunar-only data if unreachable.
-    """
-    loc = get_lake_location(lake_name, db_path=db_path)
-    if loc is None:
-        return None, None
-
-    lat = float(loc["latitude"])
-    lon = float(loc["longitude"])
-    target_dt = resolve_slider_datetime(day_offset, now=now)
-    hourly_series = fetch_conditions_window(
-        lat,
-        lon,
-        opener=opener,
-        use_cache=use_cache,
-    )
-    report = build_conditions_report(target_dt, lat, lon, hourly_series=hourly_series)
-    return loc, report
 
 
 def _render_inline_lake_setup(
