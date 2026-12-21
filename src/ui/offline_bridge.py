@@ -10,25 +10,22 @@ from typing import Any
 import streamlit as st
 import streamlit.components.v1 as components
 
+from src.services.app_service import (
+    OFFLINE_BRIDGE_TRANSIENT_KEYS as OFFLINE_BRIDGE_TRANSIENT_KEYS,
+)
+from src.services.app_service import (
+    OFFLINE_LAST_MIRRORED_CONTEXT_KEY,
+    OFFLINE_PENDING_CLEAR_IDS_KEY,
+    OFFLINE_SYNC_LAST_PAYLOAD_SIG_KEY,
+    OFFLINE_SYNC_NONCE_KEY,
+    OFFLINE_SYNC_REPORT_KEY,
+)
 from src.utils.offline_sync import (
     OFFLINE_CONTEXT_STORAGE_KEY,
     OFFLINE_QUEUE_STORAGE_KEY,
     OfflineSyncReport,
     build_offline_context_snapshot,
     sync_offline_queue,
-)
-
-OFFLINE_SYNC_REPORT_KEY = "offline_sync_last_report"
-OFFLINE_PENDING_CLEAR_IDS_KEY = "offline_pending_clear_event_ids"
-OFFLINE_SYNC_LAST_PAYLOAD_SIG_KEY = "offline_sync_last_payload_sig"
-OFFLINE_SYNC_NONCE_KEY = "offline_sync_probe_nonce"
-OFFLINE_LAST_MIRRORED_CONTEXT_KEY = "offline_last_mirrored_context_json"
-
-OFFLINE_BRIDGE_TRANSIENT_KEYS: tuple[str, ...] = (
-    OFFLINE_SYNC_REPORT_KEY,
-    OFFLINE_PENDING_CLEAR_IDS_KEY,
-    OFFLINE_SYNC_LAST_PAYLOAD_SIG_KEY,
-    OFFLINE_LAST_MIRRORED_CONTEXT_KEY,
 )
 
 

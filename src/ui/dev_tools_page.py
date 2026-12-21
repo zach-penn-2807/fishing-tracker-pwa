@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, MutableMapping
+from collections.abc import Callable, MutableMapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import streamlit as st
 
-from src.database.config import DEFAULT_ENV_FILE
-from src.database.connection import describe_storage_target
 from src.database.db import (
     clear_test_database,
     delete_lake_location,
@@ -23,7 +21,6 @@ from src.database.db import (
 )
 from src.database.demo_sandbox import (
     clear_demo_sandbox,
-    release_demo_sandbox,
     reset_demo_sandbox,
 )
 from src.database.env import (
@@ -31,8 +28,24 @@ from src.database.env import (
     LIVE_DB_PATH,
     TEST_DB_PATH,
     get_environment_label,
-   is_database_empty,
+    is_database_empty,
     resolve_db_path,
+)
+from src.services.app_service import (
+    OWNER_UNLOCKED_STATE_KEY,
+    TEST_MODE_STATE_KEY,
+    can_mutate_sandbox_data,
+    can_switch_environment,
+    clear_environment_transient_state,
+    format_media_storage_status,
+    format_nlq_status,
+    format_storage_status,
+)
+from src.services.app_service import (
+    handle_owner_lock as _service_handle_owner_lock,
+)
+from src.services.app_service import (
+    handle_owner_unlock_submit as _service_handle_owner_unlock_submit,
 )
 from src.services.lake_service import (
     can_run_weather_backfill,
@@ -40,145 +53,39 @@ from src.services.lake_service import (
     save_lake_location_from_postcode,
     save_lake_location_manual,
 )
-from src.ui.analytics_tab import NLQ_TRANSIENT_STATE_KEYS
 from src.ui.auth_cookie import queue_clear_owner_cookie, queue_set_owner_cookie
-from src.ui.offline_bridge import (
-    OFFLINE_BRIDGE_TRANSIENT_KEYS,
-    render_demo_pending_queue_notice,
-)
+from src.ui.offline_bridge import render_demo_pending_queue_notice
 from src.ui.photo_ui import clear_photo_cache
 from src.ui.transfer_page import render_transfer_page
 from src.utils.auth import (
     AuthConfig,
     UnlockResult,
-    attempt_owner_unlock,
     get_lockout_status,
     load_auth_config,
 )
-from src.utils.media import (
-    LOCAL_MEDIA_DIR,
-    clear_local_test_media,
-    describe_media_storage,
-)
-from src.utils.nlq import describe_nlq_status, load_gemini_config
-from src.utils.notifications import (
-    NotificationConfig,
-    UrlOpener,
-    notify_owner_lockout_triggered,
-    notify_owner_login_success,
-)
+from src.utils.media import clear_local_test_media
+from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.seeder import seed_test_database
 from src.utils.weather import backfill_missing_environment
 
-TEST_MODE_STATE_KEY = "is_test_mode"
-OWNER_UNLOCKED_STATE_KEY = "is_owner_unlocked"
-
-_DEMO_STORAGE_LABEL = "Isolated Demo Sandbox (Ephemeral SQLite)"
-
-_TRANSIENT_EXACT_KEYS = frozenset(
-    {
-        "pending_catch_mismatch",
-        "v2_json_uploader",
-        "transfer_loaded_sig",
-        "transfer_working_payload",
-        "transfer_pre_import_backup_downloaded",
-        "transfer_skip_pre_import_backup",
-        "confirm_replace_all_checkbox",
-        *OFFLINE_BRIDGE_TRANSIENT_KEYS,
-        *NLQ_TRANSIENT_STATE_KEYS,
-    }
-)
-_TRANSIENT_PREFIXES = ("anom_", "flag_match_", "transfer_")
-
-
-def clear_environment_transient_state(session_state: MutableMapping[str, Any]) -> list[str]:
-    """Remove transient UI/import keys so no state bleeds across Live, Test, and Demo modes.
-
-    Preserves ``is_test_mode``, ``is_owner_unlocked``, and any unrelated application state.
-    Returns the sorted list of removed keys (useful for headless testing).
-    """
-    keys_to_remove = sorted(
-        key
-        for key in list(session_state.keys())
-        if key not in (TEST_MODE_STATE_KEY, OWNER_UNLOCKED_STATE_KEY)
-        and (key in _TRANSIENT_EXACT_KEYS or key.startswith(_TRANSIENT_PREFIXES))
-    )
-    for key in keys_to_remove:
-        del session_state[key]
-    return keys_to_remove
-
-
-def can_switch_environment(is_demo_mode: bool) -> bool:
-    """Return False in Public Demo Mode so unauthenticated visitors cannot switch to Live Mode."""
-    return not is_demo_mode
-
-
-def can_mutate_sandbox_data(is_test_mode: bool, is_demo_mode: bool = False) -> bool:
-    """Return True only in Test or Demo mode; destructive seed/clear actions stay locked out of Live."""
-    return bool(is_test_mode or is_demo_mode)
-
-
-def format_storage_status(
-    db_path: Path | str,
-    *,
-    live_db_path: Path | str = LIVE_DB_PATH,
-    environ: Mapping[str, str] | None = None,
-    env_file: Path | str | None = DEFAULT_ENV_FILE,
-    allow_dotenv: bool | None = None,
-    is_demo_mode: bool = False,
-) -> str:
-    """Return a safe, human-readable storage backend label (never exposes secrets or live hosts in Demo)."""
-    if is_demo_mode:
-        return _DEMO_STORAGE_LABEL
-
-    storage = describe_storage_target(
-        db_path,
-        live_db_path=live_db_path,
-        environ=environ,
-        env_file=env_file,
-        allow_dotenv=allow_dotenv,
-    )
-    return f"{storage.label} ({storage.target})"
-
-def format_media_storage_status(
-    db_path: Path | str,
-    *,
-    live_db_path: Path | str = LIVE_DB_PATH,
-    demo_dir: Path | str = DEMO_SESSIONS_DIR,
-    local_media_dir: Path | str = LOCAL_MEDIA_DIR,
-    environ: Mapping[str, str] | None = None,
-    env_file: Path | str | None = DEFAULT_ENV_FILE,
-    allow_dotenv: bool | None = None,
-    is_demo_mode: bool = False,
-) -> str:
-    """Return a safe, human-readable media storage label (never exposes secrets or R2 in Demo)."""
-    status = describe_media_storage(
-        db_path,
-        live_db_path=live_db_path,
-        demo_dir=demo_dir,
-        local_media_dir=local_media_dir,
-        environ=environ,
-        env_file=env_file,
-        allow_dotenv=allow_dotenv,
-        is_demo_mode=is_demo_mode,
-    )
-    return f"{status.label} ({status.target})"
-
-
-def format_nlq_status(
-    *,
-    is_demo_mode: bool = False,
-    environ: Mapping[str, str] | None = None,
-    env_file: Path | str | None = DEFAULT_ENV_FILE,
-    allow_dotenv: bool | None = None,
-) -> str:
-    """Return a secret-free Gemini NLQ status label (masking internal details in Demo)."""
-    config = load_gemini_config(
-        environ=environ,
-        env_file=env_file,
-        allow_dotenv=allow_dotenv,
-    )
-    return describe_nlq_status(is_demo_mode=is_demo_mode, config=config)
+__all__ = [
+    "DEV_TOOLS_SECTIONS",
+    "OWNER_UNLOCKED_STATE_KEY",
+    "TEST_MODE_STATE_KEY",
+    "can_mutate_sandbox_data",
+    "can_run_weather_backfill",
+    "can_switch_environment",
+    "clear_environment_transient_state",
+    "format_backfill_summary",
+    "format_media_storage_status",
+    "format_nlq_status",
+    "format_storage_status",
+    "handle_owner_lock",
+    "handle_owner_unlock_submit",
+    "render_dev_tools_page",
+    "save_lake_location_from_postcode",
+    "save_lake_location_manual",
+]
 
 
 def handle_owner_unlock_submit(
@@ -191,42 +98,25 @@ def handle_owner_unlock_submit(
     notify_config: NotificationConfig | None = None,
     notify_opener: UrlOpener | None = None,
 ) -> UnlockResult:
-    """Verify an owner passphrase submission, transition to Live Mode, and send security alerts."""
-    was_locked = get_lockout_status(session_state, now=now).is_locked
-    result = attempt_owner_unlock(
+    """Verify an owner passphrase submission, transition to Live Mode, queue cookie, and alert."""
+    return _service_handle_owner_unlock_submit(
         candidate,
         stored_hash,
         session_state,
+        demo_dir=demo_dir,
         now=now,
+        notify_config=notify_config,
+        notify_opener=notify_opener,
+        on_cookie_set=lambda token: queue_set_owner_cookie(session_state, token),
     )
-    if result.success and result.token:
-        session_state[OWNER_UNLOCKED_STATE_KEY] = True
-        session_state[TEST_MODE_STATE_KEY] = False
-        release_demo_sandbox(session_state, demo_dir=demo_dir)
-        clear_environment_transient_state(session_state)
-        queue_set_owner_cookie(session_state, result.token)
-        notify_owner_login_success(
-            now=now,
-            config=notify_config,
-            opener=notify_opener,
-        )
-    elif not was_locked and result.lockout.is_locked:
-        notify_owner_lockout_triggered(
-            failed_attempts=result.lockout.failed_attempts,
-            lockout_seconds=result.lockout.remaining_seconds,
-            now=now,
-            config=notify_config,
-            opener=notify_opener,
-        )
-    return result
 
 
 def handle_owner_lock(session_state: MutableMapping[str, Any]) -> None:
     """Lock Live Mode, queue browser cookie removal, and return the session to Demo Mode."""
-    session_state[OWNER_UNLOCKED_STATE_KEY] = False
-    session_state[TEST_MODE_STATE_KEY] = False
-    clear_environment_transient_state(session_state)
-    queue_clear_owner_cookie(session_state)
+    _service_handle_owner_lock(
+        session_state,
+        on_cookie_clear=lambda: queue_clear_owner_cookie(session_state),
+    )
 
 
 def _render_demo_environment_section(db_path: Path) -> None:
@@ -284,7 +174,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
         ):
             report = reset_demo_sandbox(db_path=db_path, live_db_path=LIVE_DB_PATH)
             clear_photo_cache()
-            clear_environment_transient_state(st.session_state)
+            clear_environment_transient_state(st.session_state, clear_caches=False)
             st.session_state["dev_tools_last_notice"] = (
                 f"Seeded Demo sandbox with {report.sessions_inserted} randomised sessions "
                 f"and {report.catches_inserted} catches."
@@ -301,7 +191,7 @@ def _render_demo_environment_section(db_path: Path) -> None:
         ):
             clear_demo_sandbox(db_path=db_path, live_db_path=LIVE_DB_PATH)
             clear_photo_cache()
-            clear_environment_transient_state(st.session_state)
+            clear_environment_transient_state(st.session_state, clear_caches=False)
             st.session_state["dev_tools_last_notice"] = "Demo sandbox cleared."
             st.rerun()
 

@@ -1,24 +1,18 @@
 from __future__ import annotations
 
-from collections.abc import MutableMapping
-from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
-from typing import Any
-
 import streamlit as st
 
 from src.database.db import init_db
-from src.database.demo_sandbox import provision_demo_sandbox
-from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, resolve_db_path
+from src.services.app_service import (
+    OWNER_UNLOCKED_STATE_KEY,
+    TEST_MODE_STATE_KEY,
+    AppModeContext,
+    resolve_app_mode,
+)
 from src.ui.analytics_tab import render_analytics_tab
 from src.ui.auth_cookie import flush_pending_owner_cookie, get_owner_cookie_token
 from src.ui.conditions_tab import render_conditions_tab
-from src.ui.dev_tools_page import (
-    OWNER_UNLOCKED_STATE_KEY,
-    TEST_MODE_STATE_KEY,
-    render_dev_tools_page,
-)
+from src.ui.dev_tools_page import render_dev_tools_page
 from src.ui.formatting import (
     PRIMARY_UNIT_STATE_KEY,
     VALID_WEIGHT_UNITS,
@@ -33,86 +27,19 @@ from src.ui.offline_bridge import (
 )
 from src.ui.pwa_helper import inject_pwa_head, render_connection_banner
 from src.ui.sessions_tab import render_sessions_tab
-from src.utils.auth import AuthConfig, load_auth_config, verify_owner_token
+from src.utils.auth import load_auth_config
 
 _DISPLAY_UNIT_WIDGET_KEY = "display_unit_selector_widget"
 
-
-@dataclass(frozen=True)
-class AppModeContext:
-    """Resolved runtime mode and database target for the current browser session."""
-
-    public_demo_enabled: bool
-    is_demo_mode: bool
-    is_test_mode: bool
-    active_db_path: Path
-    auth_config: AuthConfig
-
-
-def resolve_app_mode(
-    session_state: MutableMapping[str, Any],
-    *,
-    auth_config: AuthConfig | None = None,
-    cookie_token: str | None = None,
-    demo_dir: Path | str = DEMO_SESSIONS_DIR,
-    live_db_path: Path | str = LIVE_DB_PATH,
-    session_count: int | None = None,
-    rng_seed: int | None = None,
-    now: datetime | None = None,
-) -> AppModeContext:
-    """Pure, headless mode router deciding between Live, Test, and per-visitor Demo Mode."""
-    cfg = auth_config if auth_config is not None else load_auth_config()
-
-    if not cfg.public_demo_enabled:
-        is_test_mode = bool(session_state.setdefault(TEST_MODE_STATE_KEY, False))
-        active_db_path = resolve_db_path(is_test_mode)
-        return AppModeContext(
-            public_demo_enabled=False,
-            is_demo_mode=False,
-            is_test_mode=is_test_mode,
-            active_db_path=active_db_path,
-            auth_config=cfg,
-        )
-
-    # Public Demo Mode enabled: fail-safe into Demo if LIVE_ACCESS_PIN_HASH is unset/invalid.
-    if not cfg.owner_unlock_configured:
-        session_state[OWNER_UNLOCKED_STATE_KEY] = False
-        is_unlocked = False
-    elif OWNER_UNLOCKED_STATE_KEY not in session_state:
-        # Fresh browser session/reload: verify signed cookie synchronously for zero Demo flash.
-        is_unlocked = verify_owner_token(cookie_token, cfg.pin_hash, now=now)
-        session_state[OWNER_UNLOCKED_STATE_KEY] = is_unlocked
-    else:
-        # Respect explicit in-session unlock/lock transitions (avoids stale-cookie re-unlock).
-        is_unlocked = bool(session_state[OWNER_UNLOCKED_STATE_KEY])
-
-    if not is_unlocked:
-        session_state[TEST_MODE_STATE_KEY] = False
-        demo_db_path = provision_demo_sandbox(
-            session_state,
-            demo_dir=demo_dir,
-            live_db_path=live_db_path,
-            session_count=session_count,
-            rng_seed=rng_seed,
-            now=now,
-        )
-        return AppModeContext(
-            public_demo_enabled=True,
-            is_demo_mode=True,
-            is_test_mode=False,
-            active_db_path=demo_db_path,
-            auth_config=cfg,
-        )
-
-    is_test_mode = bool(session_state.setdefault(TEST_MODE_STATE_KEY, False))
-    active_db_path = resolve_db_path(is_test_mode)
-    return AppModeContext(
-        public_demo_enabled=True,
-        is_demo_mode=False,
-        is_test_mode=is_test_mode,
-        active_db_path=active_db_path,
-        auth_config=cfg,
-    )
+__all__ = [
+    "AppModeContext",
+    "OWNER_UNLOCKED_STATE_KEY",
+    "TEST_MODE_STATE_KEY",
+    "main",
+    "render_dev_tools",
+    "render_tracker_home",
+    "resolve_app_mode",
+]
 
 
 def _apply_outdoor_mobile_styles() -> None:
