@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from src.api.dependencies import ApiAppConfig
 from src.api.routers.auth import router as auth_router
+from src.api.routers.sessions import router as sessions_router
 from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
 from src.utils.auth import AuthConfig, load_auth_config
@@ -101,6 +102,7 @@ def create_app(
         return HealthResponseDTO(status="ok")
 
     api.include_router(auth_router)
+    api.include_router(sessions_router)
     return api
 
 
