@@ -36,7 +36,9 @@ from src.utils.auth import (
     load_auth_config,
     verify_owner_token,
 )
+from src.utils.media import LOCAL_MEDIA_DIR
 from src.utils.notifications import NotificationConfig, UrlOpener
+from src.utils.weather import UrlOpener as WeatherUrlOpener
 
 EnvMode = Literal["live", "test"]
 _VALID_ENV_MODES = frozenset({"live", "test"})
@@ -49,10 +51,13 @@ class ApiAppConfig:
     live_db_path: Path = LIVE_DB_PATH
     test_db_path: Path = TEST_DB_PATH
     demo_dir: Path = DEMO_SESSIONS_DIR
+    local_media_dir: Path = LOCAL_MEDIA_DIR
     session_store: VisitorSessionStore = field(default_factory=lambda: default_session_store)
     auth_config_loader: Callable[[], AuthConfig] = load_auth_config
     notify_config: NotificationConfig | None = None
     notify_opener: UrlOpener | None = None
+    weather_opener: WeatherUrlOpener | None = None
+    media_s3_client: Any | None = None
     now_provider: Callable[[], datetime] | None = None
     demo_session_count: int | None = None
     demo_rng_seed: int | None = None
@@ -76,6 +81,21 @@ class RequestContext:
     live_db_path: Path
     test_db_path: Path
     demo_dir: Path
+    local_media_dir: Path = LOCAL_MEDIA_DIR
+    weather_opener: WeatherUrlOpener | None = None
+    media_s3_client: Any | None = None
+    now: datetime | None = None
+
+    def media_kwargs(self) -> dict[str, Any]:
+        """Return backend routing keyword arguments for media upload/cleanup helpers."""
+        kwargs: dict[str, Any] = {
+            "live_db_path": self.live_db_path,
+            "demo_dir": self.demo_dir,
+            "local_media_dir": self.local_media_dir,
+        }
+        if self.media_s3_client is not None:
+            kwargs["s3_client"] = self.media_s3_client
+        return kwargs
 
 
 @dataclass
@@ -286,6 +306,10 @@ def get_request_context(
             live_db_path=cfg.live_db_path,
             test_db_path=cfg.test_db_path,
             demo_dir=cfg.demo_dir,
+            local_media_dir=cfg.local_media_dir,
+            weather_opener=cfg.weather_opener,
+            media_s3_client=cfg.media_s3_client,
+            now=now,
         )
 
     # Public Demo Mode (unauthenticated visitor or fail-safe unconfigured hash)
@@ -332,6 +356,10 @@ def get_request_context(
         live_db_path=cfg.live_db_path,
         test_db_path=cfg.test_db_path,
         demo_dir=cfg.demo_dir,
+        local_media_dir=cfg.local_media_dir,
+        weather_opener=cfg.weather_opener,
+        media_s3_client=cfg.media_s3_client,
+        now=now,
     )
 
 
@@ -396,3 +424,34 @@ def require_sandbox_writable(
             "Safety guard: destructive sandbox operations are disabled in Live Mode."
         )
     return ctx
+
+
+def validate_photo_key_for_context(
+    photo_key: str | None,
+    ctx: RequestContext,
+) -> str | None:
+    """Validate photo_key path safety (400) and environment isolation prefix (403)."""
+    if photo_key is None:
+        return None
+    cleaned = photo_key.strip()
+    if not cleaned:
+        return None
+
+    if cleaned.startswith("/") or "\\" in cleaned:
+        raise ValueError(f"Invalid photo key: {photo_key!r}")
+    parts = cleaned.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        raise ValueError(f"Unsafe photo key: {photo_key!r}")
+
+    if ctx.is_demo_mode:
+        expected_prefix = f"demo/{ctx.active_db_path.stem}/"
+        if not cleaned.startswith(expected_prefix):
+            raise PermissionError("Photo key does not belong to the active Demo sandbox.")
+    elif ctx.is_test_mode:
+        if cleaned.startswith("live/") or cleaned.startswith("demo/"):
+            raise PermissionError("Cross-environment photo keys are not allowed in Test Mode.")
+    else:
+        if cleaned.startswith("demo/") or cleaned.startswith("test/"):
+            raise PermissionError("Sandbox photo keys are not allowed in Live Mode.")
+
+    return cleaned

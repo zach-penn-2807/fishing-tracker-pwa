@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -15,8 +16,9 @@ from src.api.routers.auth import router as auth_router
 from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
 from src.utils.auth import AuthConfig, load_auth_config
-from src.utils.media import MediaQuotaError
+from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError
 from src.utils.notifications import NotificationConfig, UrlOpener
+from src.utils.weather import UrlOpener as WeatherUrlOpener
 
 
 class HealthResponseDTO(BaseModel):
@@ -30,10 +32,13 @@ def create_app(
     live_db_path: Path | str = LIVE_DB_PATH,
     test_db_path: Path | str = TEST_DB_PATH,
     demo_dir: Path | str = DEMO_SESSIONS_DIR,
+    local_media_dir: Path | str = LOCAL_MEDIA_DIR,
     session_store: VisitorSessionStore | None = None,
     auth_config_loader: Callable[[], AuthConfig] = load_auth_config,
     notify_config: NotificationConfig | None = None,
     notify_opener: UrlOpener | None = None,
+    weather_opener: WeatherUrlOpener | None = None,
+    media_s3_client: Any | None = None,
     now_provider: Callable[[], datetime] | None = None,
     demo_session_count: int | None = None,
     demo_rng_seed: int | None = None,
@@ -49,10 +54,13 @@ def create_app(
         live_db_path=Path(live_db_path),
         test_db_path=Path(test_db_path),
         demo_dir=Path(demo_dir),
+        local_media_dir=Path(local_media_dir),
         session_store=session_store if session_store is not None else default_session_store,
         auth_config_loader=auth_config_loader,
         notify_config=notify_config,
         notify_opener=notify_opener,
+        weather_opener=weather_opener,
+        media_s3_client=media_s3_client,
         now_provider=now_provider,
         demo_session_count=demo_session_count,
         demo_rng_seed=demo_rng_seed,
