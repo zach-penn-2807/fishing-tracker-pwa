@@ -1,0 +1,99 @@
+"""FastAPI application factory, global exception handlers, and health check endpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from src.api.dependencies import ApiAppConfig
+from src.api.routers.auth import router as auth_router
+from src.api.session_store import VisitorSessionStore, default_session_store
+from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
+from src.utils.auth import AuthConfig, load_auth_config
+from src.utils.media import MediaQuotaError
+from src.utils.notifications import NotificationConfig, UrlOpener
+
+
+class HealthResponseDTO(BaseModel):
+    """Lightweight liveness check response."""
+
+    status: str = "ok"
+
+
+def create_app(
+    *,
+    live_db_path: Path | str = LIVE_DB_PATH,
+    test_db_path: Path | str = TEST_DB_PATH,
+    demo_dir: Path | str = DEMO_SESSIONS_DIR,
+    session_store: VisitorSessionStore | None = None,
+    auth_config_loader: Callable[[], AuthConfig] = load_auth_config,
+    notify_config: NotificationConfig | None = None,
+    notify_opener: UrlOpener | None = None,
+    now_provider: Callable[[], datetime] | None = None,
+    demo_session_count: int | None = None,
+    demo_rng_seed: int | None = None,
+) -> FastAPI:
+    """Create and configure the Dad Fishing PWA FastAPI application."""
+    api = FastAPI(
+        title="Dad Fishing PWA API",
+        version="2.12.0",
+        description="Stateless HTTP JSON API for Dad Fishing PWA.",
+    )
+
+    api.state.api_config = ApiAppConfig(
+        live_db_path=Path(live_db_path),
+        test_db_path=Path(test_db_path),
+        demo_dir=Path(demo_dir),
+        session_store=session_store if session_store is not None else default_session_store,
+        auth_config_loader=auth_config_loader,
+        notify_config=notify_config,
+        notify_opener=notify_opener,
+        now_provider=now_provider,
+        demo_session_count=demo_session_count,
+        demo_rng_seed=demo_rng_seed,
+    )
+
+    # MediaQuotaError subclasses ValueError — register it explicitly so it maps to 429, not 400.
+    @api.exception_handler(MediaQuotaError)
+    async def _handle_media_quota_error(
+        _request: Request,
+        exc: MediaQuotaError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=429, content={"detail": str(exc)})
+
+    @api.exception_handler(ValueError)
+    async def _handle_value_error(
+        _request: Request,
+        exc: ValueError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+    @api.exception_handler(PermissionError)
+    async def _handle_permission_error(
+        _request: Request,
+        exc: PermissionError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=403, content={"detail": str(exc)})
+
+    @api.exception_handler(LookupError)
+    async def _handle_lookup_error(
+        _request: Request,
+        exc: LookupError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": str(exc)})
+
+    @api.get("/api/health", response_model=HealthResponseDTO, tags=["health"])
+    def get_health() -> HealthResponseDTO:
+        """Zero-DB liveness pulse check."""
+        return HealthResponseDTO(status="ok")
+
+    api.include_router(auth_router)
+    return api
+
+
+app = create_app()
