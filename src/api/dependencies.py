@@ -375,6 +375,8 @@ def get_request_context(
         nlq_config=nlq_config,
         nlq_llm_caller=cfg.nlq_llm_caller,
         now=now,
+        demo_session_count=cfg.demo_session_count,
+        demo_rng_seed=cfg.demo_rng_seed,
     )
 
 
