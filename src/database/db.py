@@ -887,6 +887,22 @@ def get_photo_keys_for_stint(
     ]
     return list(dict.fromkeys(cleaned))
 
+
+def is_photo_key_in_use(
+    photo_key: str,
+    db_path: Path | str | None = None,
+) -> bool:
+    """Return True if any catch row currently references ``photo_key``."""
+    clean_key = _normalize_optional_text(photo_key)
+    if clean_key is None:
+        return False
+    with closing(get_connection(db_path)) as conn:
+        row = conn.execute(
+            "SELECT 1 FROM catches WHERE photo_key = ? LIMIT 1",
+            (clean_key,),
+        ).fetchone()
+    return row is not None
+
 def get_all_sessions(
     db_path: Path | str | None = None,
     *,

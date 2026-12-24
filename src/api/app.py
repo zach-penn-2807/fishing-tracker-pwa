@@ -18,7 +18,7 @@ from src.api.routers.sessions import router as sessions_router
 from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
 from src.utils.auth import AuthConfig, load_auth_config
-from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError
+from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError, MediaStorageError
 from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.weather import UrlOpener as WeatherUrlOpener
 
@@ -75,6 +75,13 @@ def create_app(
         exc: MediaQuotaError,
     ) -> JSONResponse:
         return JSONResponse(status_code=429, content={"detail": str(exc)})
+
+    @api.exception_handler(MediaStorageError)
+    async def _handle_media_storage_error(
+        _request: Request,
+        exc: MediaStorageError,
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @api.exception_handler(ValueError)
     async def _handle_value_error(
