@@ -1,7 +1,7 @@
 [project]
 name = "dad-fishing-pwa"
 version = "0.1.0"
-description = "Add your description here"
+description = "Mobile-first carp angling PWA with offline catch logging, cloud storage (Turso & Cloudflare R2), live weather/spawning radar, headless analytics, Gemini NLQ, and FastAPI backend."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [

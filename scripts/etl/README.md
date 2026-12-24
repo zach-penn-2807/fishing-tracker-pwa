@@ -18,3 +18,4 @@ uv run python scripts/etl/step1_normalize.py
 uv run python scripts/etl/step2_segment.py
 uv run python scripts/etl/step3_parse_catches.py
 uv run python scripts/etl/step4_export_bundle.py
+```
