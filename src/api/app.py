@@ -1,15 +1,18 @@
-"""FastAPI application factory, global exception handlers, and health check endpoint."""
+"""FastAPI application factory, global exception handlers, static SPA/SW hooks, and health check."""
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.responses import Response
 
 from src.api.dependencies import ApiAppConfig, NLQLLMCaller
 from src.api.routers.analytics import router as analytics_router
@@ -27,6 +30,69 @@ from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError, MediaStorageError
 from src.utils.nlq import GeminiConfig, load_gemini_config
 from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.weather import UrlOpener as WeatherUrlOpener
+
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+DEFAULT_STATIC_DIR = REPO_ROOT / "static"
+DEFAULT_FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
+FRONTEND_DIST_ENV_VAR = "FRONTEND_DIST_DIR"
+
+_UNSET: Any = object()
+_SW_CACHE_CONTROL = "no-cache, no-store, must-revalidate"
+_SPA_HTML_CACHE_CONTROL = "no-cache"
+_IMMUTABLE_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+
+
+class _ImmutableStaticFiles(StaticFiles):
+    """StaticFiles mount adding immutable 1-year cache headers to hashed bundle assets."""
+
+    async def get_response(self, path: str, scope: Any) -> Response:
+        response = await super().get_response(path, scope)
+        if response.status_code == 200:
+            response.headers["Cache-Control"] = _IMMUTABLE_ASSET_CACHE_CONTROL
+        return response
+
+
+def _resolve_frontend_dist_dir(
+    frontend_dist_dir: Path | str | None | object,
+) -> Path | None:
+    """Resolve an active built SPA directory (containing index.html), or None if absent/disabled."""
+    if frontend_dist_dir is None:
+        return None
+    if frontend_dist_dir is _UNSET:
+        env_override = os.environ.get(FRONTEND_DIST_ENV_VAR, "").strip()
+        candidate = Path(env_override) if env_override else DEFAULT_FRONTEND_DIST_DIR
+    else:
+        candidate = Path(frontend_dist_dir)  # type: ignore[arg-type]
+
+    if not candidate.is_dir():
+        return None
+    resolved = candidate.resolve()
+    if not (resolved / "index.html").is_file():
+        return None
+    return resolved
+
+
+def _is_unsafe_spa_path(full_path: str) -> bool:
+    """Return True if a requested SPA path contains traversal segments or illegal characters."""
+    if "\x00" in full_path or "\\" in full_path:
+        return True
+    return any(part == ".." for part in full_path.split("/"))
+
+
+def _resolve_safe_dist_file(dist_root: Path, full_path: str) -> Path | None:
+    """Resolve a regular file strictly inside ``dist_root``, returning None if missing or outside."""
+    cleaned = full_path.lstrip("/")
+    if not cleaned:
+        return None
+    try:
+        candidate = (dist_root / cleaned).resolve()
+    except OSError:
+        return None
+    if not candidate.is_relative_to(dist_root):
+        return None
+    if candidate.is_file():
+        return candidate
+    return None
 
 
 class HealthResponseDTO(BaseModel):
@@ -52,6 +118,8 @@ def create_app(
     now_provider: Callable[[], datetime] | None = None,
     demo_session_count: int | None = None,
     demo_rng_seed: int | None = None,
+    frontend_dist_dir: Path | str | None | object = _UNSET,
+    static_dir: Path | str = DEFAULT_STATIC_DIR,
 ) -> FastAPI:
     """Create and configure the Dad Fishing PWA FastAPI application."""
     api = FastAPI(
@@ -127,6 +195,65 @@ def create_app(
     api.include_router(analytics_router)
     api.include_router(offline_router)
     api.include_router(dev_tools_router)
+
+    active_dist_dir = _resolve_frontend_dist_dir(frontend_dist_dir)
+    fallback_static_dir = Path(static_dir)
+
+    @api.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
+    def serve_service_worker() -> FileResponse:
+        """Serve the root-scoped Service Worker with explicit scope and no-cache headers."""
+        candidates: list[Path] = []
+        if active_dist_dir is not None:
+            candidates.append(active_dist_dir / "sw.js")
+        candidates.append(fallback_static_dir / "sw.js")
+
+        for sw_path in candidates:
+            if sw_path.is_file():
+                return FileResponse(
+                    sw_path,
+                    media_type="application/javascript",
+                    headers={
+                        "Service-Worker-Allowed": "/",
+                        "Cache-Control": _SW_CACHE_CONTROL,
+                    },
+                )
+        raise LookupError("Service worker script not found.")
+
+    if active_dist_dir is not None:
+        assets_dir = active_dist_dir / "assets"
+        if assets_dir.is_dir():
+            api.mount(
+                "/assets",
+                _ImmutableStaticFiles(directory=str(assets_dir)),
+                name="spa-assets",
+            )
+
+        index_html_path = active_dist_dir / "index.html"
+
+        @api.api_route(
+            "/{full_path:path}",
+            methods=["GET", "HEAD"],
+            include_in_schema=False,
+        )
+        def serve_spa(full_path: str) -> FileResponse:
+            """Serve built SPA static files safely and fall back to index.html for client routes."""
+            if full_path == "api" or full_path.startswith("api/"):
+                raise LookupError("Not found.")
+            if full_path == "assets" or full_path.startswith("assets/"):
+                raise LookupError("Not found.")
+            if _is_unsafe_spa_path(full_path):
+                raise LookupError("Not found.")
+
+            static_file = _resolve_safe_dist_file(active_dist_dir, full_path)
+            if static_file is not None:
+                return FileResponse(static_file)
+
+            return FileResponse(
+                index_html_path,
+                media_type="text/html",
+                headers={"Cache-Control": _SPA_HTML_CACHE_CONTROL},
+            )
+
     return api
 
 
