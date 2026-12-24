@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from src.api.dependencies import ApiAppConfig, NLQLLMCaller
+from src.api.routers.analytics import router as analytics_router
 from src.api.routers.auth import router as auth_router
 from src.api.routers.catches import router as catches_router
 from src.api.routers.conditions import router as conditions_router
@@ -121,6 +122,7 @@ def create_app(
     api.include_router(catches_router)
     api.include_router(photos_router)
     api.include_router(conditions_router)
+    api.include_router(analytics_router)
     return api
 
 
