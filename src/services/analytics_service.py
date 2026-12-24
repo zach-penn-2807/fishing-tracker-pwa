@@ -25,7 +25,8 @@ from src.utils.formatting import (
     format_carp_ratio,
     format_weight,
 )
-from src.utils.nlq import GeminiConfig, NLQQuerySpec
+from src.utils.moon import MOON_PHASES
+from src.utils.nlq import GeminiConfig, NLQQuerySpec, lookup_cached_translation
 from src.utils.nlq_engine import (
     NLQExecutionResult,
     ask_logbook,
@@ -47,6 +48,16 @@ NLQ_TRANSIENT_STATE_KEYS: tuple[str, ...] = (
 
 ComparisonMode = Literal["swim", "moon"]
 VALID_COMPARISON_MODES: frozenset[str] = frozenset({"swim", "moon"})
+_CANONICAL_MOON_PHASES: dict[str, str] = {phase.casefold(): phase for phase in MOON_PHASES}
+
+
+def _normalize_moon_phase_value(value: str) -> str:
+    """Resolve a moon phase label case-insensitively against the 8 canonical phases."""
+    canonical = _CANONICAL_MOON_PHASES.get(value.casefold())
+    if canonical is None:
+        valid_list = ", ".join(MOON_PHASES)
+        raise ValueError(f"Unsupported moon phase {value!r}; expected one of: {valid_list}.")
+    return canonical
 
 
 @dataclass(frozen=True)
@@ -189,6 +200,10 @@ def build_comparison_summary(
     if not clean_a or not clean_b:
         raise ValueError("Both comparison values (value_a and value_b) must be non-empty.")
 
+    if resolved_mode == "moon":
+        clean_a = _normalize_moon_phase_value(clean_a)
+        clean_b = _normalize_moon_phase_value(clean_b)
+
     clean_lake = lake_name.strip() if lake_name and lake_name.strip() else None
 
     side_a = _build_comparison_side(
@@ -278,8 +293,36 @@ def submit_nlq_question(
     | None = None,
 ) -> NLQExecutionResult:
     """Submit a live NLQ question with per-session Demo Mode rate limiting."""
+    scope_id = build_nlq_scope_id(db_path, is_demo_mode=is_demo_mode)
     remaining = get_demo_nlq_remaining(state, is_demo_mode=is_demo_mode)
     if remaining is not None and remaining <= 0:
+        if use_cache:
+            cached = lookup_cached_translation(
+                question,
+                scope_id,
+                config=config,
+                today_uk=today_uk,
+            )
+            if cached is not None and cached.spec is not None:
+                cached_result = execute_nlq_spec(
+                    cached.spec,
+                    db_path=db_path,
+                    primary_unit=primary_unit,
+                    question=question.strip(),
+                    source="ai",
+                    from_cache=True,
+                    include_figure=include_figure,
+                )
+                state[NLQ_ACTIVE_PAYLOAD_KEY] = {
+                    "source": "ai",
+                    "question": cached_result.question,
+                    "spec": cached_result.spec,
+                    "from_cache": True,
+                    "error": cached_result.error,
+                    "error_code": cached_result.error_code,
+                }
+                return cached_result
+
         limit_msg = (
             f"Demo Mode includes {DEMO_NLQ_MAX_QUESTIONS} live AI questions per session. "
             "All 5 instant preset buttons remain unlimited!"
@@ -307,7 +350,6 @@ def submit_nlq_question(
             error_code="demo_limit_reached",
         )
 
-    scope_id = build_nlq_scope_id(db_path, is_demo_mode=is_demo_mode)
     result = ask_logbook(
         question,
         db_path=db_path,

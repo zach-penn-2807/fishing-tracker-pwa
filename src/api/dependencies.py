@@ -37,11 +37,13 @@ from src.utils.auth import (
     verify_owner_token,
 )
 from src.utils.media import LOCAL_MEDIA_DIR
+from src.utils.nlq import GeminiConfig, NLQQuerySpec, load_gemini_config
 from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.weather import UrlOpener as WeatherUrlOpener
 
 EnvMode = Literal["live", "test"]
 _VALID_ENV_MODES = frozenset({"live", "test"})
+NLQLLMCaller = Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
 
 
 @dataclass
@@ -58,6 +60,8 @@ class ApiAppConfig:
     notify_opener: UrlOpener | None = None
     weather_opener: WeatherUrlOpener | None = None
     media_s3_client: Any | None = None
+    nlq_config_loader: Callable[[], GeminiConfig | None] = load_gemini_config
+    nlq_llm_caller: NLQLLMCaller | None = None
     now_provider: Callable[[], datetime] | None = None
     demo_session_count: int | None = None
     demo_rng_seed: int | None = None
@@ -84,6 +88,8 @@ class RequestContext:
     local_media_dir: Path = LOCAL_MEDIA_DIR
     weather_opener: WeatherUrlOpener | None = None
     media_s3_client: Any | None = None
+    nlq_config: GeminiConfig | None = None
+    nlq_llm_caller: NLQLLMCaller | None = None
     now: datetime | None = None
 
     def media_kwargs(self) -> dict[str, Any]:
@@ -274,6 +280,7 @@ def get_request_context(
     cfg = get_api_config(request)
     now = cfg.now_provider() if cfg.now_provider is not None else None
     auth_config = cfg.auth_config_loader()
+    nlq_config = cfg.nlq_config_loader()
     client_ip = extract_client_ip(
         request.headers,
         request.client.host if request.client else None,
@@ -309,6 +316,8 @@ def get_request_context(
             local_media_dir=cfg.local_media_dir,
             weather_opener=cfg.weather_opener,
             media_s3_client=cfg.media_s3_client,
+            nlq_config=nlq_config,
+            nlq_llm_caller=cfg.nlq_llm_caller,
             now=now,
         )
 
@@ -359,6 +368,8 @@ def get_request_context(
         local_media_dir=cfg.local_media_dir,
         weather_opener=cfg.weather_opener,
         media_s3_client=cfg.media_s3_client,
+        nlq_config=nlq_config,
+        nlq_llm_caller=cfg.nlq_llm_caller,
         now=now,
     )
 

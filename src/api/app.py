@@ -11,7 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from src.api.dependencies import ApiAppConfig
+from src.api.dependencies import ApiAppConfig, NLQLLMCaller
 from src.api.routers.auth import router as auth_router
 from src.api.routers.catches import router as catches_router
 from src.api.routers.conditions import router as conditions_router
@@ -21,6 +21,7 @@ from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
 from src.utils.auth import AuthConfig, load_auth_config
 from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError, MediaStorageError
+from src.utils.nlq import GeminiConfig, load_gemini_config
 from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.weather import UrlOpener as WeatherUrlOpener
 
@@ -43,6 +44,8 @@ def create_app(
     notify_opener: UrlOpener | None = None,
     weather_opener: WeatherUrlOpener | None = None,
     media_s3_client: Any | None = None,
+    nlq_config_loader: Callable[[], GeminiConfig | None] = load_gemini_config,
+    nlq_llm_caller: NLQLLMCaller | None = None,
     now_provider: Callable[[], datetime] | None = None,
     demo_session_count: int | None = None,
     demo_rng_seed: int | None = None,
@@ -65,6 +68,8 @@ def create_app(
         notify_opener=notify_opener,
         weather_opener=weather_opener,
         media_s3_client=media_s3_client,
+        nlq_config_loader=nlq_config_loader,
+        nlq_llm_caller=nlq_llm_caller,
         now_provider=now_provider,
         demo_session_count=demo_session_count,
         demo_rng_seed=demo_rng_seed,
