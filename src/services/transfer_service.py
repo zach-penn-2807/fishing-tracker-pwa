@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from src.database.env import (
+    LIVE_DB_PATH,
     build_backup_filename,
     get_environment_label,
     is_database_empty,
@@ -86,9 +87,13 @@ def build_export_source(is_test_mode: bool, *, is_demo_mode: bool = False) -> st
     return "fishing_tracker_pwa_v2"
 
 
-def should_prompt_pre_import_backup(db_path: str | Path) -> bool:
+def should_prompt_pre_import_backup(
+    db_path: str | Path,
+    *,
+    live_db_path: str | Path = LIVE_DB_PATH,
+) -> bool:
     """Return True if the target database has any data and should prompt for a backup."""
-    return not is_database_empty(db_path)
+    return not is_database_empty(db_path, live_db_path=live_db_path)
 
 
 def build_pre_import_backup_payload(

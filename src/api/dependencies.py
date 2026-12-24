@@ -91,6 +91,8 @@ class RequestContext:
     nlq_config: GeminiConfig | None = None
     nlq_llm_caller: NLQLLMCaller | None = None
     now: datetime | None = None
+    demo_session_count: int | None = None
+    demo_rng_seed: int | None = None
 
     def media_kwargs(self) -> dict[str, Any]:
         """Return backend routing keyword arguments for media upload/cleanup helpers."""
@@ -319,6 +321,8 @@ def get_request_context(
             nlq_config=nlq_config,
             nlq_llm_caller=cfg.nlq_llm_caller,
             now=now,
+            demo_session_count=cfg.demo_session_count,
+            demo_rng_seed=cfg.demo_rng_seed,
         )
 
     # Public Demo Mode (unauthenticated visitor or fail-safe unconfigured hash)
