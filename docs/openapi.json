@@ -1,0 +1,5834 @@
+{
+  "components": {
+    "schemas": {
+      "ActiveSessionSummaryDTO": {
+        "description": "Compact representation of the active fishing session for first-paint hydration.",
+        "properties": {
+          "active_stint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveStintSummaryDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "start_time": {
+            "title": "Start Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "lake_name",
+          "start_time"
+        ],
+        "title": "ActiveSessionSummaryDTO",
+        "type": "object"
+      },
+      "ActiveStintSummaryDTO": {
+        "description": "Compact representation of the active session's currently open swim stint.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "swim_name",
+          "started_at"
+        ],
+        "title": "ActiveStintSummaryDTO",
+        "type": "object"
+      },
+      "AnalyticsSnapshotDTO": {
+        "description": "Complete JSON analytics payload returned by ``GET /api/analytics/snapshot``.",
+        "properties": {
+          "bait_leaderboard": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Bait Leaderboard",
+            "type": "array"
+          },
+          "bait_rig_matrix": {
+            "items": {
+              "$ref": "#/components/schemas/BaitRigCellDTO"
+            },
+            "title": "Bait Rig Matrix",
+            "type": "array"
+          },
+          "hourly_bites_uk": {
+            "items": {
+              "$ref": "#/components/schemas/HourlyBiteBucketDTO"
+            },
+            "title": "Hourly Bites Uk",
+            "type": "array"
+          },
+          "lake_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lake Scope"
+          },
+          "moon_phase_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Moon Phase Breakdown",
+            "type": "array"
+          },
+          "pb_progression": {
+            "items": {
+              "$ref": "#/components/schemas/PBPointDTO"
+            },
+            "title": "Pb Progression",
+            "type": "array"
+          },
+          "pressure_trend_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Pressure Trend Breakdown",
+            "type": "array"
+          },
+          "rig_leaderboard": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Rig Leaderboard",
+            "type": "array"
+          },
+          "rod_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Rod Breakdown",
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/EffortSummaryDTO"
+          },
+          "swim_efficiency": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Swim Efficiency",
+            "type": "array"
+          },
+          "weight_grams_list": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Weight Grams List",
+            "type": "array"
+          },
+          "wind_direction_breakdown": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDTO"
+            },
+            "title": "Wind Direction Breakdown",
+            "type": "array"
+          }
+        },
+        "required": [
+          "summary",
+          "pb_progression",
+          "hourly_bites_uk",
+          "weight_grams_list",
+          "swim_efficiency",
+          "rod_breakdown",
+          "bait_leaderboard",
+          "rig_leaderboard",
+          "bait_rig_matrix",
+          "pressure_trend_breakdown",
+          "wind_direction_breakdown",
+          "moon_phase_breakdown"
+        ],
+        "title": "AnalyticsSnapshotDTO",
+        "type": "object"
+      },
+      "AnomalyEditDTO": {
+        "description": "Single inline anomaly edit targeting a session, swim stint, or catch field.",
+        "properties": {
+          "entity_type": {
+            "enum": [
+              "session",
+              "stint",
+              "catch"
+            ],
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "field_name": {
+            "minLength": 1,
+            "title": "Field Name",
+            "type": "string"
+          },
+          "ref_id": {
+            "minLength": 1,
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entity_type",
+          "ref_id",
+          "field_name",
+          "value"
+        ],
+        "title": "AnomalyEditDTO",
+        "type": "object"
+      },
+      "AnomalyFlagDTO": {
+        "description": "Pre-import anomaly warning with pre-populated ``current_value`` for inline editing.",
+        "properties": {
+          "current_value": {
+            "title": "Current Value",
+            "type": "string"
+          },
+          "entity_type": {
+            "title": "Entity Type",
+            "type": "string"
+          },
+          "field_name": {
+            "title": "Field Name",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ref_id": {
+            "title": "Ref Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "level",
+          "entity_type",
+          "ref_id",
+          "field_name",
+          "message",
+          "current_value"
+        ],
+        "title": "AnomalyFlagDTO",
+        "type": "object"
+      },
+      "BackfillReportDTO": {
+        "description": "Structured result of a batched weather and lunar backfill run.",
+        "properties": {
+          "api_calls": {
+            "title": "Api Calls",
+            "type": "integer"
+          },
+          "failed_weather": {
+            "title": "Failed Weather",
+            "type": "integer"
+          },
+          "moon_updated": {
+            "title": "Moon Updated",
+            "type": "integer"
+          },
+          "skipped_no_location": {
+            "title": "Skipped No Location",
+            "type": "integer"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "total_candidates": {
+            "title": "Total Candidates",
+            "type": "integer"
+          },
+          "unconfigured_lakes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Unconfigured Lakes",
+            "type": "array"
+          },
+          "weather_updated": {
+            "title": "Weather Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_candidates",
+          "weather_updated",
+          "moon_updated",
+          "failed_weather",
+          "skipped_no_location",
+          "unconfigured_lakes",
+          "api_calls",
+          "summary"
+        ],
+        "title": "BackfillReportDTO",
+        "type": "object"
+      },
+      "BaitRigCellDTO": {
+        "description": "Aggregated performance for one named (bait, rig) tackle pairing.",
+        "properties": {
+          "avg_grams": {
+            "title": "Avg Grams",
+            "type": "integer"
+          },
+          "bait": {
+            "title": "Bait",
+            "type": "string"
+          },
+          "catches": {
+            "title": "Catches",
+            "type": "integer"
+          },
+          "max_grams": {
+            "title": "Max Grams",
+            "type": "integer"
+          },
+          "rig": {
+            "title": "Rig",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bait",
+          "rig",
+          "catches",
+          "max_grams",
+          "avg_grams"
+        ],
+        "title": "BaitRigCellDTO",
+        "type": "object"
+      },
+      "Body_upload_photo_endpoint_api_photos_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_photo_endpoint_api_photos_post",
+        "type": "object"
+      },
+      "BootstrapResponseDTO": {
+        "description": "Initial application hydration payload returned by ``GET /api/bootstrap``.",
+        "properties": {
+          "active_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActiveSessionSummaryDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "demo_nlq_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo Nlq Remaining"
+          },
+          "environment_label": {
+            "title": "Environment Label",
+            "type": "string"
+          },
+          "is_demo_mode": {
+            "title": "Is Demo Mode",
+            "type": "boolean"
+          },
+          "is_test_mode": {
+            "title": "Is Test Mode",
+            "type": "boolean"
+          },
+          "owner_unlock_configured": {
+            "title": "Owner Unlock Configured",
+            "type": "boolean"
+          },
+          "public_demo_enabled": {
+            "title": "Public Demo Enabled",
+            "type": "boolean"
+          },
+          "status": {
+            "$ref": "#/components/schemas/BootstrapStatusDTO"
+          },
+          "tackle": {
+            "$ref": "#/components/schemas/BootstrapTackleDTO"
+          }
+        },
+        "required": [
+          "public_demo_enabled",
+          "is_demo_mode",
+          "is_test_mode",
+          "owner_unlock_configured",
+          "environment_label",
+          "status",
+          "active_session",
+          "tackle",
+          "demo_nlq_remaining"
+        ],
+        "title": "BootstrapResponseDTO",
+        "type": "object"
+      },
+      "BootstrapStatusDTO": {
+        "description": "Secret-free, Demo-masked backend status descriptors.",
+        "properties": {
+          "media": {
+            "title": "Media",
+            "type": "string"
+          },
+          "nlq": {
+            "title": "Nlq",
+            "type": "string"
+          },
+          "storage": {
+            "title": "Storage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "storage",
+          "media",
+          "nlq"
+        ],
+        "title": "BootstrapStatusDTO",
+        "type": "object"
+      },
+      "BootstrapTackleDTO": {
+        "description": "Autocomplete options fetched in one DB connection on initial app boot.",
+        "properties": {
+          "baits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Baits",
+            "type": "array"
+          },
+          "lakes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lakes",
+            "type": "array"
+          },
+          "rigs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rigs",
+            "type": "array"
+          },
+          "swims_by_lake": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Swims By Lake",
+            "type": "object"
+          }
+        },
+        "required": [
+          "lakes",
+          "swims_by_lake",
+          "baits",
+          "rigs"
+        ],
+        "title": "BootstrapTackleDTO",
+        "type": "object"
+      },
+      "CatchCreateRequest": {
+        "description": "Request payload for ``POST /api/catches`` (canonical integer grams).",
+        "properties": {
+          "bait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bait"
+          },
+          "carp_type": {
+            "enum": [
+              "Mirror",
+              "Common"
+            ],
+            "title": "Carp Type",
+            "type": "string"
+          },
+          "caught_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caught At"
+          },
+          "confirm_stint_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirm Stint Id"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "lake_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lake Name"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "photo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Key"
+          },
+          "rig": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rig"
+          },
+          "rod": {
+            "enum": [
+              "Left",
+              "Middle",
+              "Right"
+            ],
+            "title": "Rod",
+            "type": "string"
+          },
+          "session_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "swim_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Name"
+          },
+          "swim_stint_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Stint Id"
+          },
+          "weight_grams": {
+            "exclusiveMinimum": 0.0,
+            "title": "Weight Grams",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "carp_type",
+          "rod",
+          "weight_grams"
+        ],
+        "title": "CatchCreateRequest",
+        "type": "object"
+      },
+      "CatchDTO": {
+        "description": "Canonical representation of a single carp catch record (weights in integer grams).",
+        "properties": {
+          "air_pressure_hpa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Air Pressure Hpa"
+          },
+          "bait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bait"
+          },
+          "carp_type": {
+            "enum": [
+              "Mirror",
+              "Common"
+            ],
+            "title": "Carp Type",
+            "type": "string"
+          },
+          "caught_at": {
+            "title": "Caught At",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "title": "Description",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "moon_illumination_pct": {
+            "title": "Moon Illumination Pct",
+            "type": "number"
+          },
+          "moon_phase": {
+            "title": "Moon Phase",
+            "type": "string"
+          },
+          "moonrise_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonrise At"
+          },
+          "moonset_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonset At"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "photo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Key"
+          },
+          "pressure_trend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure Trend"
+          },
+          "rig": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rig"
+          },
+          "rod": {
+            "enum": [
+              "Left",
+              "Middle",
+              "Right"
+            ],
+            "title": "Rod",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          },
+          "swim_stint_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Stint Id"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "weight_grams": {
+            "title": "Weight Grams",
+            "type": "integer"
+          },
+          "wind_direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Direction"
+          },
+          "wind_speed_mph": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Speed Mph"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "lake_name",
+          "swim_name",
+          "carp_type",
+          "rod",
+          "weight_grams",
+          "caught_at",
+          "moon_illumination_pct",
+          "moon_phase"
+        ],
+        "title": "CatchDTO",
+        "type": "object"
+      },
+      "CatchDeleteResponse": {
+        "description": "Deletion summary returned by ``DELETE /api/catches/{catch_id}``.",
+        "properties": {
+          "catch_id": {
+            "title": "Catch Id",
+            "type": "integer"
+          },
+          "deleted_photos": {
+            "title": "Deleted Photos",
+            "type": "integer"
+          },
+          "deleted_rows": {
+            "title": "Deleted Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catch_id",
+          "deleted_rows",
+          "deleted_photos"
+        ],
+        "title": "CatchDeleteResponse",
+        "type": "object"
+      },
+      "CatchMutationResponse": {
+        "description": "Structured outcome returned by ``POST /api/catches`` and ``PATCH /api/catches/{catch_id}``.",
+        "properties": {
+          "catch": {
+            "$ref": "#/components/schemas/CatchDTO"
+          },
+          "deleted_photos": {
+            "default": 0,
+            "title": "Deleted Photos",
+            "type": "integer"
+          },
+          "notices": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
+          "stint_mismatch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwimStintDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "catch"
+        ],
+        "title": "CatchMutationResponse",
+        "type": "object"
+      },
+      "CatchUpdateRequest": {
+        "description": "Partial sentinel-safe update payload for ``PATCH /api/catches/{catch_id}``.",
+        "properties": {
+          "bait": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bait"
+          },
+          "carp_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Mirror",
+                  "Common"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carp Type"
+          },
+          "caught_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caught At"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "photo_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Key"
+          },
+          "remove_photo": {
+            "default": false,
+            "title": "Remove Photo",
+            "type": "boolean"
+          },
+          "rig": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rig"
+          },
+          "rod": {
+            "anyOf": [
+              {
+                "enum": [
+                  "Left",
+                  "Middle",
+                  "Right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rod"
+          },
+          "swim_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Name"
+          },
+          "swim_stint_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Stint Id"
+          },
+          "weight_grams": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Grams"
+          }
+        },
+        "title": "CatchUpdateRequest",
+        "type": "object"
+      },
+      "CategoryStatDTO": {
+        "description": "Reusable breakdown row for swims, rods, baits, rigs, weather, and moon phases.",
+        "properties": {
+          "avg_grams": {
+            "title": "Avg Grams",
+            "type": "integer"
+          },
+          "catches": {
+            "title": "Catches",
+            "type": "integer"
+          },
+          "commons": {
+            "title": "Commons",
+            "type": "integer"
+          },
+          "hours_fished": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Fished"
+          },
+          "hours_per_fish": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Per Fish"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_grams": {
+            "title": "Max Grams",
+            "type": "integer"
+          },
+          "mirrors": {
+            "title": "Mirrors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "catches",
+          "mirrors",
+          "commons",
+          "max_grams",
+          "avg_grams"
+        ],
+        "title": "CategoryStatDTO",
+        "type": "object"
+      },
+      "ComparisonResponseDTO": {
+        "description": "Structured A vs B comparison payload returned by ``GET /api/analytics/compare``.",
+        "properties": {
+          "lake_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lake Scope"
+          },
+          "mode": {
+            "enum": [
+              "swim",
+              "moon"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "side_a": {
+            "$ref": "#/components/schemas/ComparisonSideDTO"
+          },
+          "side_b": {
+            "$ref": "#/components/schemas/ComparisonSideDTO"
+          }
+        },
+        "required": [
+          "mode",
+          "side_a",
+          "side_b"
+        ],
+        "title": "ComparisonResponseDTO",
+        "type": "object"
+      },
+      "ComparisonSideDTO": {
+        "description": "Canonical integer-gram metrics for one side of a Compare A vs B response.",
+        "properties": {
+          "avg_grams": {
+            "title": "Avg Grams",
+            "type": "integer"
+          },
+          "commons": {
+            "title": "Commons",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "max_grams": {
+            "title": "Max Grams",
+            "type": "integer"
+          },
+          "mirrors": {
+            "title": "Mirrors",
+            "type": "integer"
+          },
+          "rods": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RodSplitDTO"
+            },
+            "title": "Rods",
+            "type": "object"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "value",
+          "total",
+          "mirrors",
+          "commons",
+          "max_grams",
+          "avg_grams",
+          "rods"
+        ],
+        "title": "ComparisonSideDTO",
+        "type": "object"
+      },
+      "ConditionsLakeOptionDTO": {
+        "description": "Merged lake option returned by ``GET /api/conditions/lakes``.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          }
+        },
+        "required": [
+          "lake",
+          "configured"
+        ],
+        "title": "ConditionsLakeOptionDTO",
+        "type": "object"
+      },
+      "ConditionsLakesResponseDTO": {
+        "description": "Envelope listing all known lakes and whether coordinates are configured.",
+        "properties": {
+          "lakes": {
+            "items": {
+              "$ref": "#/components/schemas/ConditionsLakeOptionDTO"
+            },
+            "title": "Lakes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "lakes"
+        ],
+        "title": "ConditionsLakesResponseDTO",
+        "type": "object"
+      },
+      "ConditionsReportDTO": {
+        "description": "Live/forecast weather, offline lunar astronomy, and spawning estimate snapshot.",
+        "properties": {
+          "air_pressure_hpa": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Air Pressure Hpa"
+          },
+          "moon_illumination_pct": {
+            "title": "Moon Illumination Pct",
+            "type": "number"
+          },
+          "moon_phase": {
+            "title": "Moon Phase",
+            "type": "string"
+          },
+          "moonrise_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonrise At"
+          },
+          "moonrise_label": {
+            "title": "Moonrise Label",
+            "type": "string"
+          },
+          "moonset_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Moonset At"
+          },
+          "moonset_label": {
+            "title": "Moonset Label",
+            "type": "string"
+          },
+          "pressure_trend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pressure Trend"
+          },
+          "spawning": {
+            "$ref": "#/components/schemas/SpawningEstimateDTO"
+          },
+          "target_dt_utc": {
+            "title": "Target Dt Utc",
+            "type": "string"
+          },
+          "temperature_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature C"
+          },
+          "weather_available": {
+            "title": "Weather Available",
+            "type": "boolean"
+          },
+          "wind_direction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Direction"
+          },
+          "wind_speed_mph": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wind Speed Mph"
+          }
+        },
+        "required": [
+          "target_dt_utc",
+          "weather_available",
+          "moon_illumination_pct",
+          "moon_phase",
+          "moonrise_label",
+          "moonset_label",
+          "spawning"
+        ],
+        "title": "ConditionsReportDTO",
+        "type": "object"
+      },
+      "ConditionsResponseDTO": {
+        "description": "Response envelope returned by ``GET /api/conditions``.",
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "day_label": {
+            "title": "Day Label",
+            "type": "string"
+          },
+          "day_offset": {
+            "title": "Day Offset",
+            "type": "integer"
+          },
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LakeLocationDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConditionsReportDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "lake",
+          "day_offset",
+          "day_label",
+          "configured"
+        ],
+        "title": "ConditionsResponseDTO",
+        "type": "object"
+      },
+      "DevToolsCapabilitiesDTO": {
+        "description": "Server-enforced mode permissions driving Dev Tools UI controls.",
+        "properties": {
+          "can_import": {
+            "title": "Can Import",
+            "type": "boolean"
+          },
+          "can_mutate_sandbox": {
+            "title": "Can Mutate Sandbox",
+            "type": "boolean"
+          },
+          "can_run_weather_backfill": {
+            "title": "Can Run Weather Backfill",
+            "type": "boolean"
+          },
+          "can_switch_environment": {
+            "title": "Can Switch Environment",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "can_switch_environment",
+          "can_mutate_sandbox",
+          "can_run_weather_backfill",
+          "can_import"
+        ],
+        "title": "DevToolsCapabilitiesDTO",
+        "type": "object"
+      },
+      "DevToolsStatusDTO": {
+        "description": "Secret-free environment, storage, media, NLQ, and DB counts summary.",
+        "properties": {
+          "capabilities": {
+            "$ref": "#/components/schemas/DevToolsCapabilitiesDTO"
+          },
+          "catch_count": {
+            "title": "Catch Count",
+            "type": "integer"
+          },
+          "environment_label": {
+            "title": "Environment Label",
+            "type": "string"
+          },
+          "is_demo_mode": {
+            "title": "Is Demo Mode",
+            "type": "boolean"
+          },
+          "is_empty": {
+            "title": "Is Empty",
+            "type": "boolean"
+          },
+          "is_test_mode": {
+            "title": "Is Test Mode",
+            "type": "boolean"
+          },
+          "media_status": {
+            "title": "Media Status",
+            "type": "string"
+          },
+          "missing_weather_count": {
+            "title": "Missing Weather Count",
+            "type": "integer"
+          },
+          "nlq_status": {
+            "title": "Nlq Status",
+            "type": "string"
+          },
+          "public_demo_enabled": {
+            "title": "Public Demo Enabled",
+            "type": "boolean"
+          },
+          "session_count": {
+            "title": "Session Count",
+            "type": "integer"
+          },
+          "storage_status": {
+            "title": "Storage Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_demo_enabled",
+          "is_demo_mode",
+          "is_test_mode",
+          "environment_label",
+          "storage_status",
+          "media_status",
+          "nlq_status",
+          "session_count",
+          "catch_count",
+          "is_empty",
+          "missing_weather_count",
+          "capabilities"
+        ],
+        "title": "DevToolsStatusDTO",
+        "type": "object"
+      },
+      "EffortSummaryDTO": {
+        "description": "Closed-interval effort KPIs paired with overall canonical-gram catch totals.",
+        "properties": {
+          "average_weight_grams": {
+            "title": "Average Weight Grams",
+            "type": "integer"
+          },
+          "blank_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blank Rate Pct"
+          },
+          "blank_sessions": {
+            "title": "Blank Sessions",
+            "type": "integer"
+          },
+          "closed_session_catches": {
+            "title": "Closed Session Catches",
+            "type": "integer"
+          },
+          "closed_sessions": {
+            "title": "Closed Sessions",
+            "type": "integer"
+          },
+          "common_count": {
+            "title": "Common Count",
+            "type": "integer"
+          },
+          "hours_per_fish": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Per Fish"
+          },
+          "mirror_count": {
+            "title": "Mirror Count",
+            "type": "integer"
+          },
+          "open_sessions_excluded": {
+            "title": "Open Sessions Excluded",
+            "type": "integer"
+          },
+          "personal_best_grams": {
+            "title": "Personal Best Grams",
+            "type": "integer"
+          },
+          "total_catches": {
+            "title": "Total Catches",
+            "type": "integer"
+          },
+          "total_hours_fished": {
+            "title": "Total Hours Fished",
+            "type": "number"
+          },
+          "total_sessions": {
+            "title": "Total Sessions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_catches",
+          "mirror_count",
+          "common_count",
+          "personal_best_grams",
+          "average_weight_grams",
+          "total_sessions",
+          "closed_sessions",
+          "open_sessions_excluded",
+          "blank_sessions",
+          "total_hours_fished",
+          "closed_session_catches"
+        ],
+        "title": "EffortSummaryDTO",
+        "type": "object"
+      },
+      "EnvironmentSwitchRequest": {
+        "description": "Requested target environment for ``POST /api/dev-tools/environment``.",
+        "properties": {
+          "mode": {
+            "enum": [
+              "live",
+              "test"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "title": "EnvironmentSwitchRequest",
+        "type": "object"
+      },
+      "EnvironmentSwitchResponseDTO": {
+        "description": "Outcome of switching between Live and Test mode.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "mode": {
+            "enum": [
+              "live",
+              "test"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DevToolsStatusDTO"
+          }
+        },
+        "required": [
+          "mode",
+          "message",
+          "status"
+        ],
+        "title": "EnvironmentSwitchResponseDTO",
+        "type": "object"
+      },
+      "FlaggedCatchMatchDTO": {
+        "description": "Catch matching the 4-field duplicate key ``(caught_at, weight_grams, carp_type, rod)``.",
+        "properties": {
+          "carp_type": {
+            "title": "Carp Type",
+            "type": "string"
+          },
+          "catch_ref": {
+            "title": "Catch Ref",
+            "type": "string"
+          },
+          "caught_at": {
+            "title": "Caught At",
+            "type": "string"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "match_key": {
+            "maxItems": 4,
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Match Key",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rod": {
+            "title": "Rod",
+            "type": "string"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          },
+          "temp_session_id": {
+            "title": "Temp Session Id",
+            "type": "string"
+          },
+          "temp_stint_id": {
+            "title": "Temp Stint Id",
+            "type": "string"
+          },
+          "weight_grams": {
+            "title": "Weight Grams",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "catch_ref",
+          "temp_session_id",
+          "temp_stint_id",
+          "match_key",
+          "reason",
+          "caught_at",
+          "carp_type",
+          "weight_grams",
+          "rod",
+          "lake_name",
+          "swim_name"
+        ],
+        "title": "FlaggedCatchMatchDTO",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthResponseDTO": {
+        "description": "Lightweight liveness check response.",
+        "properties": {
+          "status": {
+            "default": "ok",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "HealthResponseDTO",
+        "type": "object"
+      },
+      "HourlyBiteBucketDTO": {
+        "description": "Catch count for one UK local hour-of-day bucket (0\u201323).",
+        "properties": {
+          "catches": {
+            "minimum": 0.0,
+            "title": "Catches",
+            "type": "integer"
+          },
+          "hour": {
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hour",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "catches"
+        ],
+        "title": "HourlyBiteBucketDTO",
+        "type": "object"
+      },
+      "ImportReportDTO": {
+        "description": "Atomic import execution outcome returned by ``POST /api/transfer/import``.",
+        "properties": {
+          "catches_inserted": {
+            "title": "Catches Inserted",
+            "type": "integer"
+          },
+          "catches_skipped": {
+            "title": "Catches Skipped",
+            "type": "integer"
+          },
+          "deflagged_imported": {
+            "title": "Deflagged Imported",
+            "type": "integer"
+          },
+          "environment_label": {
+            "title": "Environment Label",
+            "type": "string"
+          },
+          "lake_locations_upserted": {
+            "title": "Lake Locations Upserted",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "moon_backfilled_count": {
+            "title": "Moon Backfilled Count",
+            "type": "integer"
+          },
+          "sessions_inserted": {
+            "title": "Sessions Inserted",
+            "type": "integer"
+          },
+          "sessions_reused": {
+            "title": "Sessions Reused",
+            "type": "integer"
+          },
+          "stints_inserted": {
+            "title": "Stints Inserted",
+            "type": "integer"
+          },
+          "stints_reused": {
+            "title": "Stints Reused",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "environment_label",
+          "sessions_inserted",
+          "sessions_reused",
+          "stints_inserted",
+          "stints_reused",
+          "catches_inserted",
+          "catches_skipped",
+          "deflagged_imported",
+          "moon_backfilled_count",
+          "lake_locations_upserted"
+        ],
+        "title": "ImportReportDTO",
+        "type": "object"
+      },
+      "LakeLocationDTO": {
+        "description": "Privacy-rounded (~1.1 km) coordinates stored for a lake.",
+        "properties": {
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          },
+          "latitude": {
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lake",
+          "latitude",
+          "longitude"
+        ],
+        "title": "LakeLocationDTO",
+        "type": "object"
+      },
+      "LakeLocationDeleteResponseDTO": {
+        "description": "Response payload returned by ``DELETE /api/lakes/locations/{lake}``.",
+        "properties": {
+          "deleted_rows": {
+            "title": "Deleted Rows",
+            "type": "integer"
+          },
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lake",
+          "deleted_rows"
+        ],
+        "title": "LakeLocationDeleteResponseDTO",
+        "type": "object"
+      },
+      "LakeLocationManualRequest": {
+        "description": "Request payload for ``PUT /api/lakes/locations/manual``.",
+        "properties": {
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          },
+          "latitude": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Latitude",
+            "type": "number"
+          },
+          "longitude": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Longitude",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lake",
+          "latitude",
+          "longitude"
+        ],
+        "title": "LakeLocationManualRequest",
+        "type": "object"
+      },
+      "LakeLocationPostcodeRequest": {
+        "description": "Request payload for ``PUT /api/lakes/locations/postcode``.",
+        "properties": {
+          "lake": {
+            "title": "Lake",
+            "type": "string"
+          },
+          "postcode": {
+            "title": "Postcode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lake",
+          "postcode"
+        ],
+        "title": "LakeLocationPostcodeRequest",
+        "type": "object"
+      },
+      "LockoutStatusDTO": {
+        "description": "Current IP-keyed failed-attempt lockout state.",
+        "properties": {
+          "failed_attempts": {
+            "title": "Failed Attempts",
+            "type": "integer"
+          },
+          "is_locked": {
+            "title": "Is Locked",
+            "type": "boolean"
+          },
+          "remaining_seconds": {
+            "title": "Remaining Seconds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "is_locked",
+          "failed_attempts",
+          "remaining_seconds"
+        ],
+        "title": "LockoutStatusDTO",
+        "type": "object"
+      },
+      "NLQAskRequest": {
+        "description": "Request payload for ``POST /api/nlq/ask``.",
+        "properties": {
+          "max_catches": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "title": "Max Catches",
+            "type": "integer"
+          },
+          "primary_unit": {
+            "default": "lb",
+            "enum": [
+              "lb",
+              "kg"
+            ],
+            "title": "Primary Unit",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question"
+        ],
+        "title": "NLQAskRequest",
+        "type": "object"
+      },
+      "NLQPresetDTO": {
+        "description": "Metadata for one of the 5 zero-API-call offline starter presets.",
+        "properties": {
+          "aggregation_intent": {
+            "title": "Aggregation Intent",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "recommended_chart": {
+            "title": "Recommended Chart",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "aggregation_intent",
+          "recommended_chart"
+        ],
+        "title": "NLQPresetDTO",
+        "type": "object"
+      },
+      "NLQPresetRunRequest": {
+        "description": "Optional request body for ``POST /api/nlq/presets/{preset_id}``.",
+        "properties": {
+          "max_catches": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 0.0,
+            "title": "Max Catches",
+            "type": "integer"
+          },
+          "primary_unit": {
+            "default": "lb",
+            "enum": [
+              "lb",
+              "kg"
+            ],
+            "title": "Primary Unit",
+            "type": "string"
+          }
+        },
+        "title": "NLQPresetRunRequest",
+        "type": "object"
+      },
+      "NLQPresetsResponseDTO": {
+        "description": "Envelope returned by ``GET /api/nlq/presets``.",
+        "properties": {
+          "demo_nlq_max_questions": {
+            "title": "Demo Nlq Max Questions",
+            "type": "integer"
+          },
+          "demo_nlq_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo Nlq Remaining"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/NLQPresetDTO"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets",
+          "demo_nlq_max_questions"
+        ],
+        "title": "NLQPresetsResponseDTO",
+        "type": "object"
+      },
+      "NLQResponseDTO": {
+        "description": "Pure JSON NLQ response (zero Plotly figures) for ``/api/nlq/ask`` & ``/api/nlq/presets/{id}``.",
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "chart_data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chart Data"
+          },
+          "chart_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chart Kind"
+          },
+          "demo_remaining": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo Remaining"
+          },
+          "effort_safe": {
+            "default": false,
+            "title": "Effort Safe",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "filter_pills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filter Pills",
+            "type": "array"
+          },
+          "from_cache": {
+            "default": false,
+            "title": "From Cache",
+            "type": "boolean"
+          },
+          "headline_stats": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Headline Stats"
+          },
+          "is_supported": {
+            "title": "Is Supported",
+            "type": "boolean"
+          },
+          "matched_catches": {
+            "items": {
+              "$ref": "#/components/schemas/CatchDTO"
+            },
+            "title": "Matched Catches",
+            "type": "array"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "ai",
+              "preset"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "total_matched": {
+            "default": 0,
+            "title": "Total Matched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "question",
+          "source",
+          "is_supported",
+          "answer"
+        ],
+        "title": "NLQResponseDTO",
+        "type": "object"
+      },
+      "OfflineActiveSessionDTO": {
+        "description": "Minimal active session context cached client-side for bankside offline logging.",
+        "properties": {
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "start_time": {
+            "title": "Start Time",
+            "type": "string"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "lake_name",
+          "swim_name",
+          "start_time"
+        ],
+        "title": "OfflineActiveSessionDTO",
+        "type": "object"
+      },
+      "OfflineContextResponseDTO": {
+        "description": "Wrapper returned by ``GET /api/offline/context`` (zero-DB ``enabled=False`` in Demo).",
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfflineContextSnapshotDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "OfflineContextResponseDTO",
+        "type": "object"
+      },
+      "OfflineContextSnapshotDTO": {
+        "description": "Read-only snapshot of active session and tackle options for offline PWA caching.",
+        "properties": {
+          "active_session": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OfflineActiveSessionDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "all_swims": {
+            "items": {
+              "type": "string"
+            },
+            "title": "All Swims",
+            "type": "array"
+          },
+          "known_baits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known Baits",
+            "type": "array"
+          },
+          "known_lakes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known Lakes",
+            "type": "array"
+          },
+          "known_rigs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known Rigs",
+            "type": "array"
+          },
+          "known_swims_by_lake": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Known Swims By Lake",
+            "type": "object"
+          },
+          "primary_unit": {
+            "enum": [
+              "lb",
+              "kg"
+            ],
+            "title": "Primary Unit",
+            "type": "string"
+          },
+          "updated_at": {
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "known_lakes",
+          "known_swims_by_lake",
+          "all_swims",
+          "known_baits",
+          "known_rigs",
+          "primary_unit",
+          "updated_at"
+        ],
+        "title": "OfflineContextSnapshotDTO",
+        "type": "object"
+      },
+      "OfflineFailedEventDTO": {
+        "description": "Structured summary of an offline event that failed and remains queued for retry.",
+        "properties": {
+          "carp_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carp Type"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "rod": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rod"
+          },
+          "weight_grams": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Grams"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "label",
+          "reason"
+        ],
+        "title": "OfflineFailedEventDTO",
+        "type": "object"
+      },
+      "OfflineSyncRequest": {
+        "description": "Batch of raw bankside offline events to replay chronologically.\n\nIndividual items are kept as ``Any`` so ``sync_offline_queue()`` can isolate malformed\nentries into ``failed[]`` without discarding valid catches in the same batch.",
+        "properties": {
+          "events": {
+            "items": {},
+            "maxItems": 500,
+            "title": "Events",
+            "type": "array"
+          }
+        },
+        "title": "OfflineSyncRequest",
+        "type": "object"
+      },
+      "OfflineSyncResponseDTO": {
+        "description": "Chronological replay outcome returned by ``POST /api/offline/sync``.",
+        "properties": {
+          "clearable_event_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Clearable Event Ids",
+            "type": "array"
+          },
+          "duplicate_count": {
+            "title": "Duplicate Count",
+            "type": "integer"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/OfflineSyncedEventDTO"
+            },
+            "title": "Duplicates",
+            "type": "array"
+          },
+          "failed": {
+            "items": {
+              "$ref": "#/components/schemas/OfflineFailedEventDTO"
+            },
+            "title": "Failed",
+            "type": "array"
+          },
+          "failed_count": {
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "has_activity": {
+            "title": "Has Activity",
+            "type": "boolean"
+          },
+          "synced": {
+            "items": {
+              "$ref": "#/components/schemas/OfflineSyncedEventDTO"
+            },
+            "title": "Synced",
+            "type": "array"
+          },
+          "synced_count": {
+            "title": "Synced Count",
+            "type": "integer"
+          },
+          "total_received": {
+            "title": "Total Received",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_received",
+          "synced",
+          "duplicates",
+          "failed",
+          "clearable_event_ids",
+          "synced_count",
+          "duplicate_count",
+          "failed_count",
+          "has_activity"
+        ],
+        "title": "OfflineSyncResponseDTO",
+        "type": "object"
+      },
+      "OfflineSyncedEventDTO": {
+        "description": "Structured summary of an offline event that synced cleanly or matched a duplicate.",
+        "properties": {
+          "carp_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Carp Type"
+          },
+          "event_id": {
+            "title": "Event Id",
+            "type": "string"
+          },
+          "event_type": {
+            "title": "Event Type",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "rod": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rod"
+          },
+          "timestamp": {
+            "title": "Timestamp",
+            "type": "string"
+          },
+          "weather_enriched": {
+            "default": false,
+            "title": "Weather Enriched",
+            "type": "boolean"
+          },
+          "weight_grams": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Grams"
+          }
+        },
+        "required": [
+          "event_id",
+          "event_type",
+          "label",
+          "timestamp"
+        ],
+        "title": "OfflineSyncedEventDTO",
+        "type": "object"
+      },
+      "OwnerLockResponseDTO": {
+        "description": "Structured outcome returned by ``POST /api/auth/lock``.",
+        "properties": {
+          "is_demo_mode": {
+            "title": "Is Demo Mode",
+            "type": "boolean"
+          },
+          "is_test_mode": {
+            "title": "Is Test Mode",
+            "type": "boolean"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "public_demo_enabled": {
+            "title": "Public Demo Enabled",
+            "type": "boolean"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "public_demo_enabled",
+          "is_demo_mode",
+          "is_test_mode"
+        ],
+        "title": "OwnerLockResponseDTO",
+        "type": "object"
+      },
+      "OwnerUnlockRequest": {
+        "description": "Passphrase submission payload for ``POST /api/auth/unlock``.",
+        "properties": {
+          "passphrase": {
+            "minLength": 1,
+            "title": "Passphrase",
+            "type": "string"
+          }
+        },
+        "required": [
+          "passphrase"
+        ],
+        "title": "OwnerUnlockRequest",
+        "type": "object"
+      },
+      "OwnerUnlockResponseDTO": {
+        "description": "Structured outcome returned by ``POST /api/auth/unlock``.",
+        "properties": {
+          "is_demo_mode": {
+            "title": "Is Demo Mode",
+            "type": "boolean"
+          },
+          "is_test_mode": {
+            "title": "Is Test Mode",
+            "type": "boolean"
+          },
+          "lockout": {
+            "$ref": "#/components/schemas/LockoutStatusDTO"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success",
+          "message",
+          "is_demo_mode",
+          "is_test_mode",
+          "lockout"
+        ],
+        "title": "OwnerUnlockResponseDTO",
+        "type": "object"
+      },
+      "PBPointDTO": {
+        "description": "Chronological Personal Best milestone in canonical integer grams.",
+        "properties": {
+          "carp_type": {
+            "title": "Carp Type",
+            "type": "string"
+          },
+          "caught_at": {
+            "title": "Caught At",
+            "type": "string"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          },
+          "weight_grams": {
+            "title": "Weight Grams",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "caught_at",
+          "weight_grams",
+          "carp_type",
+          "lake_name",
+          "swim_name"
+        ],
+        "title": "PBPointDTO",
+        "type": "object"
+      },
+      "PaginatedCatchesDTO": {
+        "description": "Paginated response envelope for ``GET /api/catches``.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/CatchDTO"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "has_more"
+        ],
+        "title": "PaginatedCatchesDTO",
+        "type": "object"
+      },
+      "PaginatedSessionsDTO": {
+        "description": "Paginated response envelope for ``GET /api/sessions``.",
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SessionSummaryDTO"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset",
+          "has_more"
+        ],
+        "title": "PaginatedSessionsDTO",
+        "type": "object"
+      },
+      "PhotoDeleteResponseDTO": {
+        "description": "Response payload returned by ``DELETE /api/photos/{photo_key}``.",
+        "properties": {
+          "deleted": {
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "photo_key": {
+            "title": "Photo Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo_key",
+          "deleted"
+        ],
+        "title": "PhotoDeleteResponseDTO",
+        "type": "object"
+      },
+      "PhotoUploadResponseDTO": {
+        "description": "Response payload returned by ``POST /api/photos`` after WebP processing and storage.",
+        "properties": {
+          "content_type": {
+            "default": "image/webp",
+            "title": "Content Type",
+            "type": "string"
+          },
+          "photo_key": {
+            "title": "Photo Key",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "photo_key",
+          "url"
+        ],
+        "title": "PhotoUploadResponseDTO",
+        "type": "object"
+      },
+      "RodSplitDTO": {
+        "description": "Catch breakdown for a single rod position.",
+        "properties": {
+          "commons": {
+            "title": "Commons",
+            "type": "integer"
+          },
+          "mirrors": {
+            "title": "Mirrors",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "mirrors",
+          "commons"
+        ],
+        "title": "RodSplitDTO",
+        "type": "object"
+      },
+      "SandboxActionResponseDTO": {
+        "description": "Outcome of seeding or clearing the Test or Demo sandbox.",
+        "properties": {
+          "action": {
+            "enum": [
+              "seed",
+              "clear"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "catches_inserted": {
+            "default": 0,
+            "title": "Catches Inserted",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "sessions_inserted": {
+            "default": 0,
+            "title": "Sessions Inserted",
+            "type": "integer"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DevToolsStatusDTO"
+          }
+        },
+        "required": [
+          "action",
+          "message",
+          "status"
+        ],
+        "title": "SandboxActionResponseDTO",
+        "type": "object"
+      },
+      "SessionCreateRequest": {
+        "description": "Request payload for ``POST /api/sessions``.",
+        "properties": {
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          },
+          "starting_swim": {
+            "title": "Starting Swim",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lake_name",
+          "starting_swim"
+        ],
+        "title": "SessionCreateRequest",
+        "type": "object"
+      },
+      "SessionDeleteResponse": {
+        "description": "Cascade deletion summary returned by ``DELETE /api/sessions/{session_id}``.",
+        "properties": {
+          "catches_deleted": {
+            "title": "Catches Deleted",
+            "type": "integer"
+          },
+          "deleted_photos": {
+            "title": "Deleted Photos",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "sessions_deleted": {
+            "title": "Sessions Deleted",
+            "type": "integer"
+          },
+          "swim_stints_deleted": {
+            "title": "Swim Stints Deleted",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id",
+          "sessions_deleted",
+          "swim_stints_deleted",
+          "catches_deleted",
+          "deleted_photos"
+        ],
+        "title": "SessionDeleteResponse",
+        "type": "object"
+      },
+      "SessionDetailDTO": {
+        "description": "Single-round-trip hydrated session payload with stints and catches.",
+        "properties": {
+          "active_stint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwimStintDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "catches": {
+            "items": {
+              "$ref": "#/components/schemas/CatchDTO"
+            },
+            "title": "Catches",
+            "type": "array"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "start_time": {
+            "title": "Start Time",
+            "type": "string"
+          },
+          "stints": {
+            "items": {
+              "$ref": "#/components/schemas/SwimStintDTO"
+            },
+            "title": "Stints",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "lake_name",
+          "start_time"
+        ],
+        "title": "SessionDetailDTO",
+        "type": "object"
+      },
+      "SessionEndRequest": {
+        "description": "Optional timestamp payload for ``POST /api/sessions/{session_id}/end``.",
+        "properties": {
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          }
+        },
+        "title": "SessionEndRequest",
+        "type": "object"
+      },
+      "SessionSummaryDTO": {
+        "description": "Enriched mobile summary card for paginated session listings.",
+        "properties": {
+          "common_count": {
+            "default": 0,
+            "title": "Common Count",
+            "type": "integer"
+          },
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "lake_name": {
+            "title": "Lake Name",
+            "type": "string"
+          },
+          "mirror_count": {
+            "default": 0,
+            "title": "Mirror Count",
+            "type": "integer"
+          },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "pb_weight_grams": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pb Weight Grams"
+          },
+          "photo_count": {
+            "default": 0,
+            "title": "Photo Count",
+            "type": "integer"
+          },
+          "start_time": {
+            "title": "Start Time",
+            "type": "string"
+          },
+          "swims_fished": {
+            "default": 0,
+            "title": "Swims Fished",
+            "type": "integer"
+          },
+          "total_catches": {
+            "default": 0,
+            "title": "Total Catches",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "lake_name",
+          "start_time"
+        ],
+        "title": "SessionSummaryDTO",
+        "type": "object"
+      },
+      "SessionUpdateRequest": {
+        "description": "Partial update payload for ``PATCH /api/sessions/{session_id}``.\n\nOmitted fields preserve existing DB values; explicit ``null`` on ``end_time`` reopens the session.",
+        "properties": {
+          "end_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Time"
+          },
+          "lake_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lake Name"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "start_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Time"
+          }
+        },
+        "title": "SessionUpdateRequest",
+        "type": "object"
+      },
+      "SpawningEstimateDTO": {
+        "description": "Transparent UK carp spawning likelihood estimate.",
+        "properties": {
+          "disclaimer": {
+            "title": "Disclaimer",
+            "type": "string"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "likelihood": {
+            "title": "Likelihood",
+            "type": "string"
+          },
+          "rolling_5d_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rolling 5D Temp C"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "likelihood",
+          "factors",
+          "disclaimer"
+        ],
+        "title": "SpawningEstimateDTO",
+        "type": "object"
+      },
+      "StintDeleteResponse": {
+        "description": "Cascade deletion summary returned by ``DELETE /api/stints/{stint_id}``.",
+        "properties": {
+          "catches_deleted": {
+            "title": "Catches Deleted",
+            "type": "integer"
+          },
+          "deleted_photos": {
+            "title": "Deleted Photos",
+            "type": "integer"
+          },
+          "deleted_stint_id": {
+            "title": "Deleted Stint Id",
+            "type": "integer"
+          },
+          "reopened_previous_stint": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SwimStintDTO"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "was_active": {
+            "title": "Was Active",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted_stint_id",
+          "session_id",
+          "was_active",
+          "catches_deleted",
+          "deleted_photos"
+        ],
+        "title": "StintDeleteResponse",
+        "type": "object"
+      },
+      "SwimStintDTO": {
+        "description": "Canonical representation of a time-bounded swim stint within a session.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "title": "Started At",
+            "type": "string"
+          },
+          "swim_name": {
+            "title": "Swim Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "swim_name",
+          "started_at"
+        ],
+        "title": "SwimStintDTO",
+        "type": "object"
+      },
+      "SwimStintUpdateRequest": {
+        "description": "Partial update payload for ``PATCH /api/stints/{stint_id}``.\n\nOmitted fields preserve existing DB values; explicit ``null`` on ``ended_at`` reopens the stint.",
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "swim_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Swim Name"
+          }
+        },
+        "title": "SwimStintUpdateRequest",
+        "type": "object"
+      },
+      "SwitchSwimRequest": {
+        "description": "Request payload for ``POST /api/sessions/{session_id}/stints/switch``.",
+        "properties": {
+          "new_swim_name": {
+            "title": "New Swim Name",
+            "type": "string"
+          },
+          "switched_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Switched At"
+          }
+        },
+        "required": [
+          "new_swim_name"
+        ],
+        "title": "SwitchSwimRequest",
+        "type": "object"
+      },
+      "TackleOptionsDTO": {
+        "description": "Single-connection autocomplete bundle returned by ``GET /api/tackle/options``.",
+        "properties": {
+          "all_swims": {
+            "items": {
+              "type": "string"
+            },
+            "title": "All Swims",
+            "type": "array"
+          },
+          "baits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Baits",
+            "type": "array"
+          },
+          "lakes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Lakes",
+            "type": "array"
+          },
+          "rigs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rigs",
+            "type": "array"
+          },
+          "swims_by_lake": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Swims By Lake",
+            "type": "object"
+          }
+        },
+        "required": [
+          "lakes",
+          "swims_by_lake",
+          "all_swims",
+          "baits",
+          "rigs"
+        ],
+        "title": "TackleOptionsDTO",
+        "type": "object"
+      },
+      "TransferApplyAnomaliesRequest": {
+        "description": "Request body for ``POST /api/transfer/apply-anomalies``.",
+        "properties": {
+          "edits": {
+            "items": {
+              "$ref": "#/components/schemas/AnomalyEditDTO"
+            },
+            "title": "Edits",
+            "type": "array"
+          },
+          "mode": {
+            "default": "append",
+            "enum": [
+              "append",
+              "replace"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "title": "TransferApplyAnomaliesRequest",
+        "type": "object"
+      },
+      "TransferApplyAnomaliesResponseDTO": {
+        "description": "Updated working JSON bundle paired with its fresh validation/anomaly preview.",
+        "properties": {
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/TransferPreviewResponseDTO"
+          }
+        },
+        "required": [
+          "payload",
+          "preview"
+        ],
+        "title": "TransferApplyAnomaliesResponseDTO",
+        "type": "object"
+      },
+      "TransferImportRequest": {
+        "description": "Request body for ``POST /api/transfer/import``.",
+        "properties": {
+          "backup_acknowledged": {
+            "default": false,
+            "title": "Backup Acknowledged",
+            "type": "boolean"
+          },
+          "confirm_replace": {
+            "default": false,
+            "title": "Confirm Replace",
+            "type": "boolean"
+          },
+          "deflagged_catch_refs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Deflagged Catch Refs",
+            "type": "array"
+          },
+          "mode": {
+            "default": "append",
+            "enum": [
+              "append",
+              "replace"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "title": "TransferImportRequest",
+        "type": "object"
+      },
+      "TransferPreviewRequest": {
+        "description": "Request body for ``POST /api/transfer/preview``.",
+        "properties": {
+          "mode": {
+            "default": "append",
+            "enum": [
+              "append",
+              "replace"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          }
+        },
+        "required": [
+          "payload"
+        ],
+        "title": "TransferPreviewRequest",
+        "type": "object"
+      },
+      "TransferPreviewResponseDTO": {
+        "description": "Structured validation, anomaly, duplicate, and backup-gate preview for a v2.0/v2.1 bundle.",
+        "properties": {
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/AnomalyFlagDTO"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "catch_count": {
+            "title": "Catch Count",
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "flagged_matches": {
+            "items": {
+              "$ref": "#/components/schemas/FlaggedCatchMatchDTO"
+            },
+            "title": "Flagged Matches",
+            "type": "array"
+          },
+          "format_version": {
+            "title": "Format Version",
+            "type": "string"
+          },
+          "is_valid": {
+            "title": "Is Valid",
+            "type": "boolean"
+          },
+          "lake_location_count": {
+            "title": "Lake Location Count",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "append",
+              "replace"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "moon_backfilled_count": {
+            "title": "Moon Backfilled Count",
+            "type": "integer"
+          },
+          "needs_backup_prompt": {
+            "title": "Needs Backup Prompt",
+            "type": "boolean"
+          },
+          "session_count": {
+            "title": "Session Count",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "stint_count": {
+            "title": "Stint Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "format_version",
+          "source",
+          "is_valid",
+          "errors",
+          "anomalies",
+          "flagged_matches",
+          "needs_backup_prompt",
+          "session_count",
+          "stint_count",
+          "catch_count",
+          "lake_location_count",
+          "moon_backfilled_count"
+        ],
+        "title": "TransferPreviewResponseDTO",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "Stateless HTTP JSON API for Dad Fishing PWA.",
+    "title": "Dad Fishing PWA API",
+    "version": "2.12.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/analytics/compare": {
+      "get": {
+        "description": "Compare two swims or two canonical moon phases side by side (optionally lake-scoped).",
+        "operationId": "get_analytics_compare_api_analytics_compare_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mode",
+            "required": true,
+            "schema": {
+              "enum": [
+                "swim",
+                "moon"
+              ],
+              "title": "Mode",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "value_a",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Value A",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "value_b",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Value B",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lake_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lake Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComparisonResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analytics Compare",
+        "tags": [
+          "analytics",
+          "nlq"
+        ]
+      }
+    },
+    "/api/analytics/snapshot": {
+      "get": {
+        "description": "Return the complete JSON AnalyticsSnapshot (3 bulk queries, canonical integer grams).",
+        "operationId": "get_analytics_snapshot_api_analytics_snapshot_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lake_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lake Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsSnapshotDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Analytics Snapshot",
+        "tags": [
+          "analytics",
+          "nlq"
+        ]
+      }
+    },
+    "/api/auth/lock": {
+      "post": {
+        "description": "Clear owner and environment cookies, flush caches, and return to Demo Mode when enabled.",
+        "operationId": "post_auth_lock_api_auth_lock_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerLockResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Auth Lock",
+        "tags": [
+          "auth",
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/auth/unlock": {
+      "post": {
+        "description": "Verify owner passphrase, enforce IP lockout, release Demo sandbox, and set HttpOnly cookie.",
+        "operationId": "post_auth_unlock_api_auth_unlock_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerUnlockRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerUnlockResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerUnlockResponseDTO"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerUnlockResponseDTO"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerUnlockResponseDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Post Auth Unlock",
+        "tags": [
+          "auth",
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/bootstrap": {
+      "get": {
+        "description": "Return mode flags, secret-free status, active session, tackle options, and Demo NLQ quota.",
+        "operationId": "get_bootstrap_api_bootstrap_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BootstrapResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Bootstrap",
+        "tags": [
+          "auth",
+          "bootstrap"
+        ]
+      }
+    },
+    "/api/catches": {
+      "get": {
+        "description": "List catches with compound filtering, photo filtering, sorting, and mobile pagination.",
+        "operationId": "list_catches_api_catches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "lake_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lake Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "swim_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Swim Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "carp_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Mirror",
+                    "Common"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Carp Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rod",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "Left",
+                    "Middle",
+                    "Right"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rod"
+            }
+          },
+          {
+            "in": "query",
+            "name": "moon_phase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Moon Phase"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_grams",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Grams"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_grams",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Grams"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bait",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Bait"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rig",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Rig"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pressure_trend",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Pressure Trend"
+            }
+          },
+          {
+            "in": "query",
+            "name": "wind_direction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Wind Direction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inclusive_weight",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Inclusive Weight",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "has_photo",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Has Photo"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort_by",
+            "required": false,
+            "schema": {
+              "default": "caught_at_desc",
+              "enum": [
+                "caught_at_desc",
+                "caught_at_asc",
+                "weight_desc"
+              ],
+              "title": "Sort By",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedCatchesDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Catches",
+        "tags": [
+          "catches",
+          "tackle"
+        ]
+      },
+      "post": {
+        "description": "Log a catch with weather/moon enrichment, env-safe photo_key, and stint-mismatch check.",
+        "operationId": "create_catch_endpoint_api_catches_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatchCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Catch Endpoint",
+        "tags": [
+          "catches",
+          "tackle"
+        ]
+      }
+    },
+    "/api/catches/{catch_id}": {
+      "delete": {
+        "description": "Delete a catch record and clean up its attached photo post-commit.",
+        "operationId": "delete_catch_endpoint_api_catches__catch_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catch_id",
+            "required": true,
+            "schema": {
+              "title": "Catch Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Catch Endpoint",
+        "tags": [
+          "catches",
+          "tackle"
+        ]
+      },
+      "patch": {
+        "description": "Partially update a catch preserving omitted automated fields via sentinel defaults.",
+        "operationId": "patch_catch_endpoint_api_catches__catch_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "catch_id",
+            "required": true,
+            "schema": {
+              "title": "Catch Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CatchUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatchMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Catch Endpoint",
+        "tags": [
+          "catches",
+          "tackle"
+        ]
+      }
+    },
+    "/api/conditions": {
+      "get": {
+        "description": "Return bankside weather, offline lunar data, and UK carp spawning estimate for -7..+7 days.",
+        "operationId": "get_lake_conditions_api_conditions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lake",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Lake",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day_offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 7,
+              "minimum": -7,
+              "title": "Day Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionsResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Lake Conditions",
+        "tags": [
+          "conditions",
+          "lakes"
+        ]
+      }
+    },
+    "/api/conditions/lakes": {
+      "get": {
+        "description": "Return merged known lakes with saved ~1.1 km privacy-rounded coordinates (or null).",
+        "operationId": "list_conditions_lakes_api_conditions_lakes_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConditionsLakesResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Conditions Lakes",
+        "tags": [
+          "conditions",
+          "lakes"
+        ]
+      }
+    },
+    "/api/dev-tools/environment": {
+      "post": {
+        "description": "Switch between Live and Test mode via HttpOnly cookie and flush process caches.",
+        "operationId": "post_dev_tools_environment_api_dev_tools_environment_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnvironmentSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnvironmentSwitchResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Dev Tools Environment",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/dev-tools/sandbox/clear": {
+      "post": {
+        "description": "Clear all rows and local photos from Test or Demo sandbox (blocked in Live).",
+        "operationId": "post_dev_tools_sandbox_clear_api_dev_tools_sandbox_clear_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxActionResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Dev Tools Sandbox Clear",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/dev-tools/sandbox/seed": {
+      "post": {
+        "description": "Replace Test or Demo sandbox rows with freshly randomised sessions (blocked in Live).",
+        "operationId": "post_dev_tools_sandbox_seed_api_dev_tools_sandbox_seed_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxActionResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Dev Tools Sandbox Seed",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/dev-tools/status": {
+      "get": {
+        "description": "Return secret-free, Demo-masked Dev Tools status, counts, and capability flags.",
+        "operationId": "get_dev_tools_status_api_dev_tools_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevToolsStatusDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Dev Tools Status",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/dev-tools/weather/backfill": {
+      "post": {
+        "description": "Run batched Open-Meteo weather and offline lunar backfill for missing catches.",
+        "operationId": "post_dev_tools_weather_backfill_api_dev_tools_weather_backfill_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackfillReportDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Dev Tools Weather Backfill",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/health": {
+      "get": {
+        "description": "Zero-DB liveness pulse check.",
+        "operationId": "get_health_api_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Health",
+        "tags": [
+          "health"
+        ]
+      }
+    },
+    "/api/lakes/locations/manual": {
+      "put": {
+        "description": "Save approximate manual coordinates (automatically rounded to ~1.1 km swim privacy).",
+        "operationId": "upsert_lake_location_manual_api_lakes_locations_manual_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LakeLocationManualRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LakeLocationDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Lake Location Manual",
+        "tags": [
+          "conditions",
+          "lakes"
+        ]
+      }
+    },
+    "/api/lakes/locations/postcode": {
+      "put": {
+        "description": "Resolve a UK outward/full postcode to ~1.1 km rounded coordinates and persist it.",
+        "operationId": "upsert_lake_location_postcode_api_lakes_locations_postcode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LakeLocationPostcodeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LakeLocationDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Lake Location Postcode",
+        "tags": [
+          "conditions",
+          "lakes"
+        ]
+      }
+    },
+    "/api/lakes/locations/{lake}": {
+      "delete": {
+        "description": "Delete saved coordinates for a lake.",
+        "operationId": "remove_lake_location_api_lakes_locations__lake__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lake",
+            "required": true,
+            "schema": {
+              "title": "Lake",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LakeLocationDeleteResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Lake Location",
+        "tags": [
+          "conditions",
+          "lakes"
+        ]
+      }
+    },
+    "/api/nlq/ask": {
+      "post": {
+        "description": "Translate and deterministically execute a natural-language angling query (zero Plotly).",
+        "operationId": "ask_nlq_question_api_nlq_ask_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NLQAskRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NLQResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NLQResponseDTO"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NLQResponseDTO"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ask Nlq Question",
+        "tags": [
+          "analytics",
+          "nlq"
+        ]
+      }
+    },
+    "/api/nlq/presets": {
+      "get": {
+        "description": "Return metadata for the 5 offline-capable instant presets and current Demo AI quota.",
+        "operationId": "list_nlq_presets_api_nlq_presets_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NLQPresetsResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Nlq Presets",
+        "tags": [
+          "analytics",
+          "nlq"
+        ]
+      }
+    },
+    "/api/nlq/presets/{preset_id}": {
+      "post": {
+        "description": "Run one of the 5 zero-API-call presets with include_figure=False (never uses Demo quota).",
+        "operationId": "execute_nlq_preset_api_nlq_presets__preset_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "preset_id",
+            "required": true,
+            "schema": {
+              "title": "Preset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/NLQPresetRunRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NLQResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Execute Nlq Preset",
+        "tags": [
+          "analytics",
+          "nlq"
+        ]
+      }
+    },
+    "/api/offline/context": {
+      "get": {
+        "description": "Return a lightweight offline snapshot for Live/Test, or enabled=False in Demo Mode.",
+        "operationId": "get_offline_context_api_offline_context_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "primary_unit",
+            "required": false,
+            "schema": {
+              "default": "lb",
+              "enum": [
+                "lb",
+                "kg"
+              ],
+              "title": "Primary Unit",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineContextResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Offline Context",
+        "tags": [
+          "offline"
+        ]
+      }
+    },
+    "/api/offline/sync": {
+      "post": {
+        "description": "Replay queued bankside offline events chronologically with per-item failure isolation.",
+        "operationId": "post_offline_sync_api_offline_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OfflineSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OfflineSyncResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Offline Sync",
+        "tags": [
+          "offline"
+        ]
+      }
+    },
+    "/api/photos": {
+      "post": {
+        "description": "Upload a catch photo (JPEG/PNG/HEIC/WebP <= 10 MB), strip EXIF/GPS, and store as WebP.",
+        "operationId": "upload_photo_endpoint_api_photos_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_photo_endpoint_api_photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoUploadResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Photo Endpoint",
+        "tags": [
+          "photos"
+        ]
+      }
+    },
+    "/api/photos/{photo_key}": {
+      "delete": {
+        "description": "Delete an unattached photo from the caller's active environment backend.",
+        "operationId": "delete_photo_endpoint_api_photos__photo_key__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_key",
+            "required": true,
+            "schema": {
+              "title": "Photo Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoDeleteResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Photo Endpoint",
+        "tags": [
+          "photos"
+        ]
+      },
+      "get": {
+        "description": "Stream private WebP photo bytes strictly from the caller's active environment backend.",
+        "operationId": "get_photo_endpoint_api_photos__photo_key__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_key",
+            "required": true,
+            "schema": {
+              "title": "Photo Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Photo Endpoint",
+        "tags": [
+          "photos"
+        ]
+      }
+    },
+    "/api/sessions": {
+      "get": {
+        "description": "List enriched fishing session summary cards newest first with mobile pagination.",
+        "operationId": "list_sessions_api_sessions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lake_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lake Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedSessionsDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Sessions",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      },
+      "post": {
+        "description": "Start a new fishing session and initial swim stint (auto-closing any prior active session).",
+        "operationId": "create_session_api_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Session",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/sessions/active": {
+      "get": {
+        "description": "Return the active session with stints and catches in 1 round-trip, or null when idle.",
+        "operationId": "get_active_session_detail_api_sessions_active_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SessionDetailDTO"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Active Session Detail Api Sessions Active Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Active Session Detail",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}": {
+      "delete": {
+        "description": "Delete a session, its child stints and catches, and clean up orphaned photos post-commit.",
+        "operationId": "delete_session_endpoint_api_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Session Endpoint",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      },
+      "get": {
+        "description": "Return a single session hydrated with all chronological swim stints and catches.",
+        "operationId": "get_session_detail_api_sessions__session_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Session Detail",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      },
+      "patch": {
+        "description": "Partially update session metadata; explicit null on end_time reopens the session.",
+        "operationId": "patch_session_api_sessions__session_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Session",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/end": {
+      "post": {
+        "description": "Close an active session and its open swim stint (idempotent if already ended).",
+        "operationId": "end_session_endpoint_api_sessions__session_id__end_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/SessionEndRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionDetailDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "End Session Endpoint",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/sessions/{session_id}/stints/switch": {
+      "post": {
+        "description": "Close the active session's current swim stint and open a new swim stint.",
+        "operationId": "switch_swim_endpoint_api_sessions__session_id__stints_switch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "title": "Session Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchSwimRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwimStintDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Switch Swim Endpoint",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/stints/{stint_id}": {
+      "delete": {
+        "description": "Delete a swim stint, its catches, and orphaned photos (reopening previous stint if active).",
+        "operationId": "delete_stint_endpoint_api_stints__stint_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stint_id",
+            "required": true,
+            "schema": {
+              "title": "Stint Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StintDeleteResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Stint Endpoint",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      },
+      "patch": {
+        "description": "Partially update a swim stint; explicit null on ended_at reopens the stint.",
+        "operationId": "patch_stint_api_stints__stint_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "stint_id",
+            "required": true,
+            "schema": {
+              "title": "Stint Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwimStintUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwimStintDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Stint",
+        "tags": [
+          "sessions",
+          "stints"
+        ]
+      }
+    },
+    "/api/tackle/options": {
+      "get": {
+        "description": "Return lakes, swims-by-lake, all swims, baits, and rigs in a single DB connection.",
+        "operationId": "get_tackle_options_endpoint_api_tackle_options_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TackleOptionsDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Tackle Options Endpoint",
+        "tags": [
+          "catches",
+          "tackle"
+        ]
+      }
+    },
+    "/api/transfer/apply-anomalies": {
+      "post": {
+        "description": "Apply inline anomaly edits to a working bundle and return the updated bundle + preview.",
+        "operationId": "post_transfer_apply_anomalies_api_transfer_apply_anomalies_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferApplyAnomaliesRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferApplyAnomaliesResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Transfer Apply Anomalies",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/transfer/export": {
+      "get": {
+        "description": "Download a v2.1 JSON backup (full unfiltered when backup=true, filtered otherwise).",
+        "operationId": "get_transfer_export_api_transfer_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lake_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lake Name"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from_dt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From Dt"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to_dt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To Dt"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Session Ids"
+            }
+          },
+          {
+            "in": "query",
+            "name": "backup",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Backup",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Transfer Export",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/transfer/import": {
+      "post": {
+        "description": "Enforce pre-import backup/replace safety gates and execute an atomic v2.0/v2.1 import.",
+        "operationId": "post_transfer_import_api_transfer_import_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReportDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Transfer Import",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    },
+    "/api/transfer/preview": {
+      "post": {
+        "description": "Validate a v2.0/v2.1 JSON bundle, flag anomalies with current_value, and detect duplicates.",
+        "operationId": "post_transfer_preview_api_transfer_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPreviewResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Transfer Preview",
+        "tags": [
+          "dev-tools",
+          "transfer"
+        ]
+      }
+    }
+  }
+}

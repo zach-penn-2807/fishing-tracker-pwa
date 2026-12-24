@@ -31,5 +31,8 @@ cloudrun.env.yaml
 # Legacy ETL raw input, scripts, and outputs
 scripts/
 
+# Checked-in API contract docs (not needed inside the runtime container)
+docs/
+
 # Agent Instruction
 AGENTS.md
