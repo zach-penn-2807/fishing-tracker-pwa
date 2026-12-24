@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from src.api.dependencies import ApiAppConfig
 from src.api.routers.auth import router as auth_router
 from src.api.routers.catches import router as catches_router
+from src.api.routers.photos import router as photos_router
 from src.api.routers.sessions import router as sessions_router
 from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
@@ -112,6 +113,7 @@ def create_app(
     api.include_router(auth_router)
     api.include_router(sessions_router)
     api.include_router(catches_router)
+    api.include_router(photos_router)
     return api
 
 
