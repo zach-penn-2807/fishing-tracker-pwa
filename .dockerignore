@@ -36,3 +36,7 @@ docs/
 
 # Agent Instruction
 AGENTS.md
+
+# Frontend workspace build artifacts & dependencies
+frontend/node_modules/
+frontend/dist/

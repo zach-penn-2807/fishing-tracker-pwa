@@ -26,3 +26,7 @@ cloudrun.env.yaml
 # Legacy fishing notes ETL raw input and generated outputs
 scripts/etl/raw_notes.txt
 scripts/etl/output/
+
+# Frontend workspace build artifacts & dependencies
+frontend/node_modules/
+frontend/dist/
