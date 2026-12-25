@@ -411,6 +411,11 @@
             "title": "Is Demo Mode",
             "type": "boolean"
           },
+          "is_locked": {
+            "default": false,
+            "title": "Is Locked",
+            "type": "boolean"
+          },
           "is_test_mode": {
             "title": "Is Test Mode",
             "type": "boolean"
@@ -421,6 +426,11 @@
           },
           "public_demo_enabled": {
             "title": "Public Demo Enabled",
+            "type": "boolean"
+          },
+          "require_owner_auth": {
+            "default": false,
+            "title": "Require Owner Auth",
             "type": "boolean"
           },
           "status": {
@@ -2605,6 +2615,11 @@
             "title": "Is Demo Mode",
             "type": "boolean"
           },
+          "is_locked": {
+            "default": false,
+            "title": "Is Locked",
+            "type": "boolean"
+          },
           "is_test_mode": {
             "title": "Is Test Mode",
             "type": "boolean"
@@ -2615,6 +2630,11 @@
           },
           "public_demo_enabled": {
             "title": "Public Demo Enabled",
+            "type": "boolean"
+          },
+          "require_owner_auth": {
+            "default": false,
+            "title": "Require Owner Auth",
             "type": "boolean"
           },
           "success": {
@@ -3811,7 +3831,7 @@
     },
     "/api/auth/lock": {
       "post": {
-        "description": "Clear owner and environment cookies, flush caches, and return to Demo Mode when enabled.",
+        "description": "Clear owner and environment cookies, flush caches, and re-lock or return to Demo Mode.",
         "operationId": "post_auth_lock_api_auth_lock_post",
         "responses": {
           "200": {
@@ -3834,7 +3854,7 @@
     },
     "/api/auth/unlock": {
       "post": {
-        "description": "Verify owner passphrase, enforce IP lockout, release Demo sandbox, and set HttpOnly cookie.",
+        "description": "Verify owner passphrase, enforce global + per-IP lockouts, release Demo sandbox, and set cookie.",
         "operationId": "post_auth_unlock_api_auth_unlock_post",
         "requestBody": {
           "content": {
@@ -3907,7 +3927,7 @@
     },
     "/api/bootstrap": {
       "get": {
-        "description": "Return mode flags, secret-free status, active session, tackle options, and Demo NLQ quota.",
+        "description": "Return mode flags, secret-free status, active session, tackle options, and Demo NLQ quota.\n\nWhen Private Lock Mode is active and the caller is unauthenticated, returns a stripped-down\nLocked payload immediately with zero DB initialization or cloud/storage leakage.",
         "operationId": "get_bootstrap_api_bootstrap_get",
         "responses": {
           "200": {

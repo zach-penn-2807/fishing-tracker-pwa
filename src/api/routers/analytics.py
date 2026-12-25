@@ -23,11 +23,13 @@ from src.services.analytics_service import (
     DEMO_NLQ_MAX_QUESTIONS,
     ComparisonMode,
     build_comparison_summary,
+    build_nlq_scope_id,
     get_demo_nlq_remaining,
     load_analytics_snapshot,
     submit_nlq_question,
 )
 from src.utils.analytics import UK_TIMEZONE
+from src.utils.nlq import lookup_cached_translation
 from src.utils.nlq_engine import NLQ_PRESETS, NLQExecutionResult, run_nlq_preset
 
 router = APIRouter(prefix="/api", tags=["analytics", "nlq"])
@@ -185,6 +187,66 @@ def ask_nlq_question(
     ctx: RequestContext = Depends(get_request_context),
 ) -> NLQResponseDTO | JSONResponse:
     """Translate and deterministically execute a natural-language angling query (zero Plotly)."""
+    today_uk = _resolve_today_uk(ctx)
+    if ctx.is_demo_mode:
+        session_remaining = get_demo_nlq_remaining(
+            ctx.visitor_state,
+            is_demo_mode=True,
+        )
+        cleaned_question = payload.question.strip()
+        if (
+            session_remaining is not None
+            and session_remaining > 0
+            and cleaned_question
+            and ctx.nlq_config is not None
+        ):
+            scope_id = build_nlq_scope_id(ctx.active_db_path, is_demo_mode=True)
+            cached = lookup_cached_translation(
+                cleaned_question,
+                scope_id,
+                config=ctx.nlq_config,
+                today_uk=today_uk,
+            )
+            if cached is None:
+                allowed, retry_after, limit_scope = ctx.session_store.check_demo_nlq_budget(
+                    ctx.client_ip,
+                    now=ctx.now,
+                )
+                if not allowed:
+                    scope_msg = (
+                        "Hourly Demo AI limit reached for this IP."
+                        if limit_scope == "ip"
+                        else "Service-wide hourly Demo AI limit reached."
+                    )
+                    limit_msg = (
+                        f"{scope_msg} Try again in {retry_after}s — "
+                        "all 5 instant preset buttons remain unlimited!"
+                    )
+                    dto = NLQResponseDTO(
+                        question=cleaned_question,
+                        source="ai",
+                        is_supported=False,
+                        answer=limit_msg,
+                        filter_pills=[],
+                        headline_stats=None,
+                        chart_kind=None,
+                        chart_data=None,
+                        matched_catches=[],
+                        total_matched=0,
+                        effort_safe=False,
+                        from_cache=False,
+                        demo_remaining=session_remaining,
+                        error=limit_msg,
+                        error_code="rate_limited",
+                    )
+                    err_response = JSONResponse(
+                        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                        content=dto.model_dump(),
+                        headers={"Retry-After": str(max(1, retry_after))},
+                    )
+                    _copy_set_cookie_headers(response, err_response)
+                    return err_response
+
     result = submit_nlq_question(
         ctx.visitor_state,
         payload.question,
@@ -192,10 +254,17 @@ def ask_nlq_question(
         primary_unit=payload.primary_unit,
         is_demo_mode=ctx.is_demo_mode,
         config=ctx.nlq_config,
-        today_uk=_resolve_today_uk(ctx),
+        today_uk=today_uk,
         include_figure=False,
         llm_caller=ctx.nlq_llm_caller,
     )
+    if (
+        ctx.is_demo_mode
+        and not result.from_cache
+        and result.error_code not in {"empty_question", "not_configured", "demo_limit_reached"}
+    ):
+        ctx.session_store.record_demo_nlq_call(ctx.client_ip, now=ctx.now)
+
     remaining = get_demo_nlq_remaining(
         ctx.visitor_state,
         is_demo_mode=ctx.is_demo_mode,

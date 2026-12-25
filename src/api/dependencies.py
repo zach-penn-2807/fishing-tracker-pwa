@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import Depends, Request, Response
+from fastapi import Depends, HTTPException, Request, Response, status
 
 from src.api.session_store import (
     DEFAULT_DEMO_COOKIE_TTL_SECONDS,
@@ -93,6 +93,8 @@ class RequestContext:
     now: datetime | None = None
     demo_session_count: int | None = None
     demo_rng_seed: int | None = None
+    require_owner_auth: bool = False
+    session_store: VisitorSessionStore = field(default_factory=lambda: default_session_store)
 
     def media_kwargs(self) -> dict[str, Any]:
         """Return backend routing keyword arguments for media upload/cleanup helpers."""
@@ -125,6 +127,8 @@ class AuthRequestContext:
     notify_config: NotificationConfig | None
     notify_opener: UrlOpener | None
     now: datetime | None
+    require_owner_auth: bool = False
+    is_locked: bool = False
 
 
 def get_api_config(request: Request) -> ApiAppConfig:
@@ -296,12 +300,21 @@ def get_request_context(
         and verify_owner_token(owner_token, auth_config.pin_hash, now=now)
     )
 
-    if not auth_config.public_demo_enabled or is_owner_unlocked:
+    # Fail-closed Private Lock Mode: Lock always wins over Public Demo & stays locked if hash missing.
+    if auth_config.require_owner_auth and not is_owner_unlocked:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Owner authentication required.",
+        )
+
+    effective_public_demo = auth_config.public_demo_enabled and not auth_config.require_owner_auth
+
+    if not effective_public_demo or is_owner_unlocked:
         is_test_mode = _read_test_mode_cookie(request)
         active_db_path = cfg.test_db_path if is_test_mode else cfg.live_db_path
         init_db(active_db_path)
         return RequestContext(
-            public_demo_enabled=auth_config.public_demo_enabled,
+            public_demo_enabled=effective_public_demo,
             is_demo_mode=False,
             is_test_mode=is_test_mode,
             owner_unlock_configured=auth_config.owner_unlock_configured,
@@ -323,6 +336,8 @@ def get_request_context(
             now=now,
             demo_session_count=cfg.demo_session_count,
             demo_rng_seed=cfg.demo_rng_seed,
+            require_owner_auth=auth_config.require_owner_auth,
+            session_store=cfg.session_store,
         )
 
     # Public Demo Mode (unauthenticated visitor or fail-safe unconfigured hash)
@@ -332,6 +347,20 @@ def get_request_context(
         cfg=cfg,
         now=now,
     )
+    if existing_state is None:
+        allowed, retry_after = cfg.session_store.consume_demo_provision_budget(
+            client_ip,
+            now=now,
+        )
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=(
+                    "Too many Demo sandboxes created from this IP. "
+                    f"Try again in {retry_after}s."
+                ),
+                headers={"Retry-After": str(retry_after)},
+            )
     visitor_state: dict[str, Any] = existing_state if existing_state is not None else {}
 
     demo_db_path = provision_demo_sandbox(
@@ -377,11 +406,13 @@ def get_request_context(
         now=now,
         demo_session_count=cfg.demo_session_count,
         demo_rng_seed=cfg.demo_rng_seed,
+        require_owner_auth=False,
+        session_store=cfg.session_store,
     )
 
 
 def get_auth_request_context(request: Request) -> AuthRequestContext:
-    """Lightweight dependency for ``/api/auth/{unlock,lock}`` without creating a new Demo DB."""
+    """Lightweight dependency for ``/api/auth/{unlock,lock}`` and locked ``/api/bootstrap``."""
     cfg = get_api_config(request)
     now = cfg.now_provider() if cfg.now_provider is not None else None
     auth_config = cfg.auth_config_loader()
@@ -397,15 +428,21 @@ def get_auth_request_context(request: Request) -> AuthRequestContext:
         auth_config.owner_unlock_configured
         and verify_owner_token(owner_token, auth_config.pin_hash, now=now)
     )
-    demo_sid, demo_state = _resolve_existing_demo_state(
-        request,
-        auth_config=auth_config,
-        cfg=cfg,
-        now=now,
-    )
+    effective_public_demo = auth_config.public_demo_enabled and not auth_config.require_owner_auth
+    is_locked = auth_config.require_owner_auth and not is_owner_unlocked
+
+    if auth_config.require_owner_auth:
+        demo_sid, demo_state = None, None
+    else:
+        demo_sid, demo_state = _resolve_existing_demo_state(
+            request,
+            auth_config=auth_config,
+            cfg=cfg,
+            now=now,
+        )
 
     return AuthRequestContext(
-        public_demo_enabled=auth_config.public_demo_enabled,
+        public_demo_enabled=effective_public_demo,
         is_owner_unlocked=is_owner_unlocked,
         owner_unlock_configured=auth_config.owner_unlock_configured,
         auth_config=auth_config,
@@ -420,6 +457,8 @@ def get_auth_request_context(request: Request) -> AuthRequestContext:
         notify_config=cfg.notify_config,
         notify_opener=cfg.notify_opener,
         now=now,
+        require_owner_auth=auth_config.require_owner_auth,
+        is_locked=is_locked,
     )
 
 
