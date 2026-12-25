@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import math
 import re
 import secrets
 import threading
+from collections import deque
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -17,15 +19,26 @@ from src.database.demo_sandbox import (
     DEMO_DB_PREFIX,
     DEMO_DB_SUFFIX,
 )
-from src.utils.auth import is_valid_pin_hash_format
+from src.utils.auth import (
+    DEFAULT_LOCKOUT_ESCALATION_RESET_SECONDS,
+    is_valid_pin_hash_format,
+)
 
 DEMO_SESSION_COOKIE_NAME = "fishing_demo_sid"
 ENV_MODE_COOKIE_NAME = "fishing_env_mode"
 DEMO_TOKEN_VERSION = "d1"
 
 DEFAULT_DEMO_COOKIE_TTL_SECONDS = DEFAULT_MAX_AGE_SECONDS  # 60 minutes sliding idle TTL
-DEFAULT_LOCKOUT_TTL_SECONDS = DEFAULT_MAX_AGE_SECONDS
+DEFAULT_LOCKOUT_TTL_SECONDS = DEFAULT_LOCKOUT_ESCALATION_RESET_SECONDS  # 2 hours escalation retention
 MAX_LOCKOUT_BUCKETS = 2048
+
+DEFAULT_GLOBAL_UNLOCK_MAX_FAILURES = 15
+DEFAULT_GLOBAL_UNLOCK_WINDOW_SECONDS = 15 * 60  # 15 minutes
+DEFAULT_DEMO_NLQ_IP_LIMIT = 6
+DEFAULT_DEMO_NLQ_GLOBAL_LIMIT = 50
+DEFAULT_DEMO_NLQ_WINDOW_SECONDS = 60 * 60  # 1 hour
+DEFAULT_DEMO_PROVISION_IP_LIMIT = 5
+DEFAULT_DEMO_PROVISION_WINDOW_SECONDS = 10 * 60  # 10 minutes
 
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 _LOCKED_UNTIL_KEY = "auth_locked_until_ts"
@@ -141,8 +154,35 @@ def _extract_demo_session_id_from_path(path: Path | str) -> str | None:
     return session_id if _SAFE_SESSION_ID_RE.match(session_id) else None
 
 
+def _prune_window_deque(
+    entries: deque[float],
+    *,
+    now_ts: float,
+    window_seconds: int,
+) -> None:
+    """Drop timestamps outside the active sliding window."""
+    cutoff = now_ts - window_seconds
+    while entries and entries[0] <= cutoff:
+        entries.popleft()
+
+
+def _check_window_capacity(
+    entries: deque[float],
+    *,
+    now_ts: float,
+    limit: int,
+    window_seconds: int,
+) -> tuple[bool, int]:
+    """Return (allowed, retry_after_seconds) for a sliding-window timestamp deque."""
+    _prune_window_deque(entries, now_ts=now_ts, window_seconds=window_seconds)
+    if len(entries) >= limit:
+        retry_after = max(1, math.ceil((entries[0] + window_seconds) - now_ts))
+        return False, retry_after
+    return True, 0
+
+
 class VisitorSessionStore:
-    """Thread-safe, TTL-pruned in-process store for Demo visitor state and IP lockouts."""
+    """Thread-safe, TTL-pruned in-process store for Demo visitor state, IP lockouts, and rate limits."""
 
     def __init__(
         self,
@@ -151,6 +191,13 @@ class VisitorSessionStore:
         lockout_ttl_seconds: int = DEFAULT_LOCKOUT_TTL_SECONDS,
         max_lockout_buckets: int = MAX_LOCKOUT_BUCKETS,
         fallback_signing_key: bytes | None = None,
+        global_unlock_max_failures: int = DEFAULT_GLOBAL_UNLOCK_MAX_FAILURES,
+        global_unlock_window_seconds: int = DEFAULT_GLOBAL_UNLOCK_WINDOW_SECONDS,
+        demo_nlq_ip_limit: int = DEFAULT_DEMO_NLQ_IP_LIMIT,
+        demo_nlq_global_limit: int = DEFAULT_DEMO_NLQ_GLOBAL_LIMIT,
+        demo_nlq_window_seconds: int = DEFAULT_DEMO_NLQ_WINDOW_SECONDS,
+        demo_provision_ip_limit: int = DEFAULT_DEMO_PROVISION_IP_LIMIT,
+        demo_provision_window_seconds: int = DEFAULT_DEMO_PROVISION_WINDOW_SECONDS,
     ) -> None:
         self._lock = threading.RLock()
         self._demo_ttl_seconds = max(1, int(demo_ttl_seconds))
@@ -159,8 +206,31 @@ class VisitorSessionStore:
         self._fallback_signing_key = (
             fallback_signing_key if fallback_signing_key is not None else secrets.token_bytes(32)
         )
+        self._global_unlock_max_failures = max(1, int(global_unlock_max_failures))
+        self._global_unlock_window_seconds = max(1, int(global_unlock_window_seconds))
+        self._demo_nlq_ip_limit = max(1, int(demo_nlq_ip_limit))
+        self._demo_nlq_global_limit = max(1, int(demo_nlq_global_limit))
+        self._demo_nlq_window_seconds = max(1, int(demo_nlq_window_seconds))
+        self._demo_provision_ip_limit = max(1, int(demo_provision_ip_limit))
+        self._demo_provision_window_seconds = max(1, int(demo_provision_window_seconds))
+
         self._demo_states: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lockout_states: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._global_unlock_failures: deque[float] = deque()
+        self._global_unlock_alerted_until_ts: float = 0.0
+        self._demo_nlq_global_calls: deque[float] = deque()
+        self._demo_nlq_ip_calls: dict[str, deque[float]] = {}
+        self._demo_provision_ip_calls: dict[str, deque[float]] = {}
+
+    @property
+    def global_unlock_max_failures(self) -> int:
+        """Return the container-wide failed-unlock threshold."""
+        return self._global_unlock_max_failures
+
+    @property
+    def global_unlock_window_seconds(self) -> int:
+        """Return the container-wide failed-unlock sliding window in seconds."""
+        return self._global_unlock_window_seconds
 
     @property
     def fallback_signing_key(self) -> bytes:
@@ -240,8 +310,141 @@ class VisitorSessionStore:
             self._lockout_states[bucket_key] = (now_ts, state)
             return state
 
+    def check_global_unlock_throttle(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[bool, int]:
+        """Return ``(is_throttled, retry_after_seconds)`` for container-wide failed unlocks."""
+        now_ts = _now_unix(now)
+        with self._lock:
+            allowed, retry_after = _check_window_capacity(
+                self._global_unlock_failures,
+                now_ts=now_ts,
+                limit=self._global_unlock_max_failures,
+                window_seconds=self._global_unlock_window_seconds,
+            )
+            return (not allowed), retry_after
+
+    def record_global_unlock_failure(
+        self,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[bool, int, bool]:
+        """Record a container-wide failed unlock attempt.
+
+        Returns ``(is_throttled, retry_after_seconds, newly_triggered_alert)`` so callers
+        can emit at most one high-priority notification per throttle window.
+        """
+        now_ts = _now_unix(now)
+        with self._lock:
+            _prune_window_deque(
+                self._global_unlock_failures,
+                now_ts=now_ts,
+                window_seconds=self._global_unlock_window_seconds,
+            )
+            self._global_unlock_failures.append(now_ts)
+            if len(self._global_unlock_failures) >= self._global_unlock_max_failures:
+                window_end = self._global_unlock_failures[0] + self._global_unlock_window_seconds
+                retry_after = max(1, math.ceil(window_end - now_ts))
+                newly_triggered = now_ts >= self._global_unlock_alerted_until_ts
+                if newly_triggered:
+                    self._global_unlock_alerted_until_ts = window_end
+                return True, retry_after, newly_triggered
+            return False, 0, False
+
+    def check_demo_nlq_budget(
+        self,
+        client_ip: str,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[bool, int, str]:
+        """Check per-IP and container-wide Demo live AI budgets without spending a slot.
+
+        Returns ``(allowed, retry_after_seconds, limit_scope)`` where ``limit_scope`` is
+        ``""``, ``"ip"``, or ``"global"``.
+        """
+        now_ts = _now_unix(now)
+        bucket_key = client_ip.strip() or "unknown"
+        with self._lock:
+            ip_entries = self._demo_nlq_ip_calls.get(bucket_key)
+            if ip_entries is not None:
+                ip_allowed, ip_retry = _check_window_capacity(
+                    ip_entries,
+                    now_ts=now_ts,
+                    limit=self._demo_nlq_ip_limit,
+                    window_seconds=self._demo_nlq_window_seconds,
+                )
+                if not ip_entries:
+                    self._demo_nlq_ip_calls.pop(bucket_key, None)
+                if not ip_allowed:
+                    return False, ip_retry, "ip"
+
+            global_allowed, global_retry = _check_window_capacity(
+                self._demo_nlq_global_calls,
+                now_ts=now_ts,
+                limit=self._demo_nlq_global_limit,
+                window_seconds=self._demo_nlq_window_seconds,
+            )
+            if not global_allowed:
+                return False, global_retry, "global"
+
+            return True, 0, ""
+
+    def record_demo_nlq_call(
+        self,
+        client_ip: str,
+        *,
+        now: datetime | None = None,
+    ) -> None:
+        """Charge one live uncached Demo AI call against the caller IP and container-wide window."""
+        now_ts = _now_unix(now)
+        bucket_key = client_ip.strip() or "unknown"
+        with self._lock:
+            _prune_window_deque(
+                self._demo_nlq_global_calls,
+                now_ts=now_ts,
+                window_seconds=self._demo_nlq_window_seconds,
+            )
+            self._demo_nlq_global_calls.append(now_ts)
+
+            ip_entries = self._get_or_create_window_bucket_unlocked(
+                self._demo_nlq_ip_calls,
+                bucket_key,
+                now_ts=now_ts,
+                window_seconds=self._demo_nlq_window_seconds,
+            )
+            ip_entries.append(now_ts)
+
+    def consume_demo_provision_budget(
+        self,
+        client_ip: str,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[bool, int]:
+        """Atomically check and consume one fresh Demo sandbox creation slot for ``client_ip``."""
+        now_ts = _now_unix(now)
+        bucket_key = client_ip.strip() or "unknown"
+        with self._lock:
+            ip_entries = self._get_or_create_window_bucket_unlocked(
+                self._demo_provision_ip_calls,
+                bucket_key,
+                now_ts=now_ts,
+                window_seconds=self._demo_provision_window_seconds,
+            )
+            allowed, retry_after = _check_window_capacity(
+                ip_entries,
+                now_ts=now_ts,
+                limit=self._demo_provision_ip_limit,
+                window_seconds=self._demo_provision_window_seconds,
+            )
+            if not allowed:
+                return False, retry_after
+            ip_entries.append(now_ts)
+            return True, 0
+
     def prune_stale(self, *, now: datetime | None = None) -> tuple[int, int]:
-        """Prune expired Demo visitor states and expired IP lockout buckets."""
+        """Prune expired Demo visitor states, IP lockout buckets, and sliding-window entries."""
         now_ts = _now_unix(now)
         with self._lock:
             expired_demos = [
@@ -253,13 +456,82 @@ class VisitorSessionStore:
                 self._demo_states.pop(sid, None)
 
             removed_lockouts = self._prune_lockouts_unlocked(now_ts)
+            _prune_window_deque(
+                self._global_unlock_failures,
+                now_ts=now_ts,
+                window_seconds=self._global_unlock_window_seconds,
+            )
+            _prune_window_deque(
+                self._demo_nlq_global_calls,
+                now_ts=now_ts,
+                window_seconds=self._demo_nlq_window_seconds,
+            )
+            self._prune_window_buckets_unlocked(
+                self._demo_nlq_ip_calls,
+                now_ts=now_ts,
+                window_seconds=self._demo_nlq_window_seconds,
+            )
+            self._prune_window_buckets_unlocked(
+                self._demo_provision_ip_calls,
+                now_ts=now_ts,
+                window_seconds=self._demo_provision_window_seconds,
+            )
             return len(expired_demos), removed_lockouts
 
     def clear(self) -> None:
-        """Clear all stored Demo visitor and lockout entries."""
+        """Clear all stored Demo visitor, lockout, and rate-limit entries."""
         with self._lock:
             self._demo_states.clear()
             self._lockout_states.clear()
+            self._global_unlock_failures.clear()
+            self._global_unlock_alerted_until_ts = 0.0
+            self._demo_nlq_global_calls.clear()
+            self._demo_nlq_ip_calls.clear()
+            self._demo_provision_ip_calls.clear()
+
+    def _prune_window_buckets_unlocked(
+        self,
+        buckets: dict[str, deque[float]],
+        *,
+        now_ts: float,
+        window_seconds: int,
+    ) -> None:
+        empty_keys: list[str] = []
+        for ip, entries in buckets.items():
+            _prune_window_deque(entries, now_ts=now_ts, window_seconds=window_seconds)
+            if not entries:
+                empty_keys.append(ip)
+        for ip in empty_keys:
+            buckets.pop(ip, None)
+
+    def _get_or_create_window_bucket_unlocked(
+        self,
+        buckets: dict[str, deque[float]],
+        bucket_key: str,
+        *,
+        now_ts: float,
+        window_seconds: int,
+    ) -> deque[float]:
+        existing = buckets.get(bucket_key)
+        if existing is not None:
+            _prune_window_deque(existing, now_ts=now_ts, window_seconds=window_seconds)
+            return existing
+
+        self._prune_window_buckets_unlocked(
+            buckets,
+            now_ts=now_ts,
+            window_seconds=window_seconds,
+        )
+        if len(buckets) >= self._max_lockout_buckets:
+            oldest_key = min(
+                buckets.items(),
+                key=lambda item: item[1][-1] if item[1] else 0.0,
+            )[0]
+            buckets.pop(oldest_key, None)
+
+        entries: deque[float] = deque()
+        buckets[bucket_key] = entries
+        return entries
 
     def _prune_lockouts_unlocked(self, now_ts: float) -> int:
         expired: list[str] = []
