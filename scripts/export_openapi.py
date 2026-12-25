@@ -19,7 +19,7 @@ def build_openapi_schema() -> dict[str, Any]:
     """Generate the FastAPI OpenAPI schema offline without touching any DB, .env, or frontend dist."""
     from src.api.app import create_app
 
-    api = create_app(frontend_dist_dir=None)
+    api = create_app(frontend_dist_dir=None, enable_docs=True)
     return api.openapi()
 
 
