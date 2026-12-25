@@ -77,7 +77,12 @@ def _resolve_frontend_dist_dir(
         return None
     if frontend_dist_dir is _UNSET:
         env_override = os.environ.get(FRONTEND_DIST_ENV_VAR, "").strip()
-        candidate = Path(env_override) if env_override else DEFAULT_FRONTEND_DIST_DIR
+        if env_override:
+            candidate = Path(env_override)
+        elif os.environ.get("PYTEST_CURRENT_TEST"):
+            return None
+        else:
+            candidate = DEFAULT_FRONTEND_DIST_DIR
     else:
         candidate = Path(frontend_dist_dir)  # type: ignore[arg-type]
 

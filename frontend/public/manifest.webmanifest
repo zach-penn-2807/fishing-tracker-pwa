@@ -1,0 +1,35 @@
+{
+  "name": "Carp Radar — Bankside Logbook",
+  "short_name": "Carp Radar",
+  "description": "Offline-first bankside carp fishing logbook, swim stint tracker, weather telemetry, and catch analytics.",
+  "id": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "lang": "en-GB",
+  "dir": "ltr",
+  "theme_color": "#030A07",
+  "background_color": "#050F0B",
+  "categories": ["sports", "utilities", "lifestyle"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

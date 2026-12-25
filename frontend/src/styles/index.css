@@ -1,0 +1,81 @@
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/pixelify-sans/latin-500.css";
+@import "@fontsource/pixelify-sans/latin-700.css";
+@import "@fontsource/vt323/latin-400.css";
+@import "./tokens.css";
+
+:root {
+  color-scheme: dark;
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+}
+
+html,
+body,
+#root {
+  min-height: 100dvh;
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+}
+
+/* Ensure >=16px font on interactive inputs to prevent iOS Safari auto-zoom */
+input,
+select,
+textarea {
+  font-size: max(1rem, 1em);
+}
+
+/* High-contrast keyboard focus ring (WCAG 2.4.7 / 1.4.11) */
+:where(a[href], button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+
+/* Subtle Emerald Sonar grid texture for pinned chrome */
+.sonar-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(67, 138, 103, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(67, 138, 103, 0.12) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+/* Safe-area padding utilities for iPhone notched standalone PWA mode */
+.pt-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.pb-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Tabular numerals for telemetry, weights, and timers */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Canonical screen-reader-only utility */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

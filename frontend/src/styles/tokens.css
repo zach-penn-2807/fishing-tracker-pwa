@@ -1,0 +1,132 @@
+@import "tailwindcss";
+
+@theme {
+  /* Semantic Brand & Status Palette — Emerald Sonar HUD (DESIGN.md) */
+  --color-primary: #10F58A;
+  --color-on-primary: #02170C;
+  --color-primary-container: #10F58A;
+  --color-on-primary-container: #02170C;
+
+  --color-secondary: #4DE8E0;
+  --color-on-secondary: #02170C;
+  --color-secondary-container: #11291E;
+  --color-on-secondary-container: #4DE8E0;
+
+  --color-tertiary: #FACC15;
+  --color-on-tertiary: #1A1400;
+
+  --color-success: #22C55E;
+  --color-on-success: #02170C;
+
+  --color-warning: #FACC15;
+  --color-on-warning: #1A1400;
+
+  --color-danger: #FF6B6B;
+  --color-on-danger: #1A0002;
+  --color-error: #FF6B6B;
+  --color-on-error: #1A0002;
+
+  --color-offline: #FF9F1C;
+  --color-on-offline: #1F0F00;
+
+  /* Surface Hierarchy & Outlines (3:00 AM Night-Vision Safe) */
+  --color-background: #050F0B;
+  --color-on-background: #E6FFF2;
+  --color-surface: #050F0B;
+  --color-surface-container-lowest: #030A07;
+  --color-surface-container-low: #0B1C14;
+  --color-surface-container: #11291E;
+  --color-surface-container-high: #183829;
+  --color-surface-container-highest: #214D38;
+  --color-on-surface: #E6FFF2;
+  --color-on-surface-variant: #98C9AF;
+  --color-outline: #438A67;
+  --color-outline-variant: #2D6348;
+  --color-shadow: #000000;
+  --color-scrim: #000000;
+
+  /* Hardware Corner Radii */
+  --radius-none: 0px;
+  --radius-sm: 8px;
+  --radius-DEFAULT: 12px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* Bankside Ergonomics Spacing Tokens */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 12px;
+  --spacing-gutter-lg: 16px;
+  --spacing-gutter-xl: 24px;
+  --spacing-section: 32px;
+  --spacing-page-margin: 16px;
+  --spacing-touch-min: 48px;
+  --spacing-stepper-size: 52px;
+  --spacing-nav-height: 64px;
+  --spacing-cta-height: 72px;
+
+  /* Typography Roles (Self-Hosted @fontsource Only) */
+  --font-display: "VT323", ui-monospace, monospace;
+  --font-headline: "Pixelify Sans", system-ui, sans-serif;
+  --font-title: "Pixelify Sans", system-ui, sans-serif;
+  --font-label: "Pixelify Sans", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "VT323", ui-monospace, monospace;
+
+  /* Type Scale */
+  --text-display-lg: 40px;
+  --text-display-lg--line-height: 40px;
+  --text-display-lg--letter-spacing: 0px;
+  --text-display-lg--font-weight: 400;
+
+  --text-headline-lg: 24px;
+  --text-headline-lg--line-height: 28px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-md: 20px;
+  --text-headline-md--line-height: 24px;
+  --text-headline-md--letter-spacing: 0px;
+  --text-headline-md--font-weight: 700;
+
+  --text-title-md: 16px;
+  --text-title-md--line-height: 20px;
+  --text-title-md--letter-spacing: 0px;
+  --text-title-md--font-weight: 700;
+
+  --text-body-lg: 17px;
+  --text-body-lg--line-height: 24px;
+  --text-body-lg--letter-spacing: 0px;
+  --text-body-lg--font-weight: 400;
+
+  --text-body-md: 16px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--letter-spacing: 0px;
+  --text-body-md--font-weight: 400;
+
+  --text-label-md: 13px;
+  --text-label-md--line-height: 18px;
+  --text-label-md--letter-spacing: 0.2px;
+  --text-label-md--font-weight: 700;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.2px;
+  --text-label-sm--font-weight: 500;
+
+  --text-mono-lg: 26px;
+  --text-mono-lg--line-height: 28px;
+  --text-mono-lg--letter-spacing: 0px;
+  --text-mono-lg--font-weight: 400;
+
+  --text-mono-md: 18px;
+  --text-mono-md--line-height: 22px;
+  --text-mono-md--letter-spacing: 0px;
+  --text-mono-md--font-weight: 400;
+
+  /* Motion Curves */
+  --ease-state-change: ease-out;
+  --ease-surface-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-surface-exit: cubic-bezier(0.3, 0, 1, 1);
+}
