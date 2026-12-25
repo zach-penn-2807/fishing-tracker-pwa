@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from contextlib import closing
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from src.database.connection import (
     is_schema_initialized,
@@ -25,6 +26,54 @@ DB_PATH = LIVE_DB_PATH
 
 VALID_CARP_TYPES = ("Mirror", "Common")
 VALID_RODS = ("Left", "Middle", "Right")
+
+UK_TIMEZONE = ZoneInfo("Europe/London")
+UK_SEASONS: tuple[str, ...] = ("Spring", "Summer", "Autumn", "Winter")
+_CANONICAL_UK_SEASONS: dict[str, str] = {season.casefold(): season for season in UK_SEASONS}
+_MONTH_TO_UK_SEASON: dict[int, str] = {
+    3: "Spring",
+    4: "Spring",
+    5: "Spring",
+    6: "Summer",
+    7: "Summer",
+    8: "Summer",
+    9: "Autumn",
+    10: "Autumn",
+    11: "Autumn",
+    12: "Winter",
+    1: "Winter",
+    2: "Winter",
+}
+
+
+def normalize_season_name(value: str) -> str:
+    """Resolve a UK meteorological season label case-insensitively."""
+    cleaned = value.strip()
+    canonical = _CANONICAL_UK_SEASONS.get(cleaned.casefold())
+    if canonical is None:
+        valid_list = ", ".join(UK_SEASONS)
+        raise ValueError(f"Unsupported season {value!r}; expected one of: {valid_list}.")
+    return canonical
+
+
+def uk_meteorological_season(ts_iso: str | datetime | None) -> str | None:
+    """Map an ISO-8601 timestamp or datetime to its UK meteorological season (Europe/London)."""
+    if ts_iso is None:
+        return None
+    if isinstance(ts_iso, datetime):
+        dt = ts_iso
+    elif isinstance(ts_iso, str):
+        cleaned = ts_iso.strip()
+        if not cleaned:
+            return None
+        try:
+            dt = datetime.fromisoformat(cleaned)
+        except ValueError:
+            return None
+    else:
+        return None
+    dt_utc = dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    return _MONTH_TO_UK_SEASON[dt_utc.astimezone(UK_TIMEZONE).month]
 
 _ENVIRONMENT_FLOAT_COLUMNS: frozenset[str] = frozenset(
     {"air_pressure_hpa", "wind_speed_mph", "temperature_c"}
@@ -48,8 +97,8 @@ _CATCH_SORT_CLAUSES: dict[str, str] = {
 }
 
 
-def _build_pagination_clause(limit: int | None, offset: int) -> tuple[str, list[int]]:
-    """Validate limit/offset and return a SQLite-compatible LIMIT/OFFSET clause and bind params."""
+def _validate_pagination(limit: int | None, offset: int) -> tuple[int | None, int]:
+    """Validate pagination bounds, rejecting booleans and negative values."""
     if isinstance(offset, bool):
         raise ValueError("offset must be a non-negative integer.")
     try:
@@ -60,9 +109,7 @@ def _build_pagination_clause(limit: int | None, offset: int) -> tuple[str, list[
         raise ValueError("offset must be greater than or equal to 0.")
 
     if limit is None:
-        if offset_int > 0:
-            return "LIMIT -1 OFFSET ?", [offset_int]
-        return "", []
+        return None, offset_int
 
     if isinstance(limit, bool):
         raise ValueError("limit must be a non-negative integer.")
@@ -73,6 +120,16 @@ def _build_pagination_clause(limit: int | None, offset: int) -> tuple[str, list[
     if limit_int < 0:
         raise ValueError("limit must be greater than or equal to 0.")
 
+    return limit_int, offset_int
+
+
+def _build_pagination_clause(limit: int | None, offset: int) -> tuple[str, list[int]]:
+    """Validate limit/offset and return a SQLite-compatible LIMIT/OFFSET clause and bind params."""
+    limit_int, offset_int = _validate_pagination(limit, offset)
+    if limit_int is None:
+        if offset_int > 0:
+            return "LIMIT -1 OFFSET ?", [offset_int]
+        return "", []
     return "LIMIT ? OFFSET ?", [limit_int, offset_int]
 
 
@@ -461,17 +518,18 @@ def get_all_swim_stints(
     db_path: Path | str | None = None,
 ) -> list[dict[str, Any]]:
     """Return all swim stints joined with their session's lake_name in chronological order."""
+    clean_lake = _normalize_optional_text(lake_name)
     with closing(get_connection(db_path)) as conn:
-        if lake_name:
+        if clean_lake is not None:
             rows = conn.execute(
                 """
                 SELECT st.*, s.lake_name
                 FROM swim_stints st
                 JOIN sessions s ON s.id = st.session_id
-                WHERE s.lake_name = ?
+                WHERE LOWER(TRIM(s.lake_name)) = LOWER(TRIM(?))
                 ORDER BY st.started_at ASC, st.id ASC
                 """,
-                (lake_name,),
+                (clean_lake,),
             ).fetchall()
         else:
             rows = conn.execute(
@@ -1228,6 +1286,61 @@ def get_catches_missing_environment(
         return [dict(r) for r in rows]
 
 
+def _merge_filter_values(
+    single: str | None,
+    plural: Sequence[str] | None,
+) -> list[str]:
+    """Merge optional singular and plural string filters, trimming blanks and deduping case-insensitively."""
+    raw: list[str] = []
+    if single is not None:
+        raw.append(single)
+    if plural is not None:
+        if isinstance(plural, str):
+            raw.append(plural)
+        else:
+            raw.extend(plural)
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        cleaned = _normalize_optional_text(item)
+        if cleaned is None:
+            continue
+        key = cleaned.casefold()
+        if key not in seen:
+            seen.add(key)
+            merged.append(cleaned)
+    return merged
+
+
+def _append_ci_text_filter(
+    clauses: list[str],
+    params: list[Any],
+    column: str,
+    values: list[str],
+) -> None:
+    """Append a parameterized case-insensitive equality or IN(...) SQL predicate."""
+    if not values:
+        return
+    if len(values) == 1:
+        clauses.append(f"LOWER(TRIM({column})) = LOWER(TRIM(?))")
+        params.append(values[0])
+        return
+    placeholders = ", ".join("LOWER(TRIM(?))" for _ in values)
+    clauses.append(f"LOWER(TRIM({column})) IN ({placeholders})")
+    params.extend(values)
+
+
+def _resolve_season_filter(
+    season: str | None,
+    seasons: Sequence[str] | None,
+) -> frozenset[str] | None:
+    """Merge and validate optional singular/plural UK season filters."""
+    merged = _merge_filter_values(season, seasons)
+    if not merged:
+        return None
+    return frozenset(normalize_season_name(item) for item in merged)
+
+
 def _build_catch_filter_clauses(
     *,
     session_id: int | None = None,
@@ -1246,6 +1359,15 @@ def _build_catch_filter_clauses(
     date_to: str | None = None,
     inclusive_weight: bool = False,
     has_photo: bool | None = None,
+    lake_names: Sequence[str] | None = None,
+    swim_names: Sequence[str] | None = None,
+    carp_types: Sequence[str] | None = None,
+    rods: Sequence[str] | None = None,
+    baits: Sequence[str] | None = None,
+    rigs: Sequence[str] | None = None,
+    moon_phases: Sequence[str] | None = None,
+    pressure_trends: Sequence[str] | None = None,
+    wind_directions: Sequence[str] | None = None,
 ) -> tuple[str, list[Any]]:
     """Build shared WHERE SQL and bind parameters for catch listing and counting."""
     clauses: list[str] = []
@@ -1254,21 +1376,13 @@ def _build_catch_filter_clauses(
     if session_id is not None:
         clauses.append("session_id = ?")
         params.append(session_id)
-    if clean_lake := _normalize_optional_text(lake_name):
-        clauses.append("LOWER(TRIM(lake_name)) = LOWER(TRIM(?))")
-        params.append(clean_lake)
-    if clean_swim := _normalize_optional_text(swim_name):
-        clauses.append("LOWER(TRIM(swim_name)) = LOWER(TRIM(?))")
-        params.append(clean_swim)
-    if carp_type:
-        clauses.append("carp_type = ?")
-        params.append(carp_type)
-    if rod:
-        clauses.append("rod = ?")
-        params.append(rod)
-    if moon_phase:
-        clauses.append("moon_phase = ?")
-        params.append(moon_phase)
+    _append_ci_text_filter(clauses, params, "lake_name", _merge_filter_values(lake_name, lake_names))
+    _append_ci_text_filter(clauses, params, "swim_name", _merge_filter_values(swim_name, swim_names))
+    _append_ci_text_filter(clauses, params, "carp_type", _merge_filter_values(carp_type, carp_types))
+    _append_ci_text_filter(clauses, params, "rod", _merge_filter_values(rod, rods))
+    _append_ci_text_filter(
+        clauses, params, "moon_phase", _merge_filter_values(moon_phase, moon_phases)
+    )
     if min_grams is not None:
         op = ">=" if inclusive_weight else ">"
         clauses.append(f"weight_grams {op} ?")
@@ -1277,18 +1391,14 @@ def _build_catch_filter_clauses(
         op = "<=" if inclusive_weight else "<"
         clauses.append(f"weight_grams {op} ?")
         params.append(int(max_grams))
-    if clean_bait := _normalize_optional_text(bait):
-        clauses.append("LOWER(TRIM(bait)) = LOWER(TRIM(?))")
-        params.append(clean_bait)
-    if clean_rig := _normalize_optional_text(rig):
-        clauses.append("LOWER(TRIM(rig)) = LOWER(TRIM(?))")
-        params.append(clean_rig)
-    if clean_trend := _normalize_optional_text(pressure_trend):
-        clauses.append("LOWER(TRIM(pressure_trend)) = LOWER(TRIM(?))")
-        params.append(clean_trend)
-    if clean_wind := _normalize_optional_text(wind_direction):
-        clauses.append("LOWER(TRIM(wind_direction)) = LOWER(TRIM(?))")
-        params.append(clean_wind)
+    _append_ci_text_filter(clauses, params, "bait", _merge_filter_values(bait, baits))
+    _append_ci_text_filter(clauses, params, "rig", _merge_filter_values(rig, rigs))
+    _append_ci_text_filter(
+        clauses, params, "pressure_trend", _merge_filter_values(pressure_trend, pressure_trends)
+    )
+    _append_ci_text_filter(
+        clauses, params, "wind_direction", _merge_filter_values(wind_direction, wind_directions)
+    )
     if clean_from := _normalize_optional_text(date_from):
         if len(clean_from) == 10:
             clauses.append("substr(caught_at, 1, 10) >= ?")
@@ -1329,17 +1439,29 @@ def query_catches(
     date_to: str | None = None,
     inclusive_weight: bool = False,
     has_photo: bool | None = None,
+    lake_names: Sequence[str] | None = None,
+    swim_names: Sequence[str] | None = None,
+    carp_types: Sequence[str] | None = None,
+    rods: Sequence[str] | None = None,
+    baits: Sequence[str] | None = None,
+    rigs: Sequence[str] | None = None,
+    moon_phases: Sequence[str] | None = None,
+    pressure_trends: Sequence[str] | None = None,
+    wind_directions: Sequence[str] | None = None,
+    season: str | None = None,
+    seasons: Sequence[str] | None = None,
     sort_by: CatchSortBy = "caught_at_desc",
     limit: int | None = None,
     offset: int = 0,
 ) -> list[dict[str, Any]]:
-    """Query catches with optional compound filters, photo filtering, sorting, and pagination."""
+    """Query catches with optional compound/multi-value filters, season filter, sorting, and pagination."""
     order_clause = _CATCH_SORT_CLAUSES.get(sort_by)
     if order_clause is None:
         raise ValueError(
             f"Invalid sort_by {sort_by!r}. Expected one of: {', '.join(_CATCH_SORT_CLAUSES)}."
         )
-    pagination_sql, pagination_params = _build_pagination_clause(limit, offset)
+    limit_int, offset_int = _validate_pagination(limit, offset)
+    target_seasons = _resolve_season_filter(season, seasons)
     where_sql, params = _build_catch_filter_clauses(
         session_id=session_id,
         lake_name=lake_name,
@@ -1357,7 +1479,31 @@ def query_catches(
         date_to=date_to,
         inclusive_weight=inclusive_weight,
         has_photo=has_photo,
+        lake_names=lake_names,
+        swim_names=swim_names,
+        carp_types=carp_types,
+        rods=rods,
+        baits=baits,
+        rigs=rigs,
+        moon_phases=moon_phases,
+        pressure_trends=pressure_trends,
+        wind_directions=wind_directions,
     )
+
+    if target_seasons is not None:
+        sql = f"SELECT * FROM catches {where_sql} ORDER BY {order_clause}"
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(sql, params).fetchall()
+        filtered = [
+            dict(r)
+            for r in rows
+            if uk_meteorological_season(r["caught_at"]) in target_seasons
+        ]
+        if limit_int is None:
+            return filtered[offset_int:]
+        return filtered[offset_int : offset_int + limit_int]
+
+    pagination_sql, pagination_params = _build_pagination_clause(limit_int, offset_int)
     sql = f"SELECT * FROM catches {where_sql} ORDER BY {order_clause} {pagination_sql}"
 
     with closing(get_connection(db_path)) as conn:
@@ -1384,8 +1530,20 @@ def count_catches(
     date_to: str | None = None,
     inclusive_weight: bool = False,
     has_photo: bool | None = None,
+    lake_names: Sequence[str] | None = None,
+    swim_names: Sequence[str] | None = None,
+    carp_types: Sequence[str] | None = None,
+    rods: Sequence[str] | None = None,
+    baits: Sequence[str] | None = None,
+    rigs: Sequence[str] | None = None,
+    moon_phases: Sequence[str] | None = None,
+    pressure_trends: Sequence[str] | None = None,
+    wind_directions: Sequence[str] | None = None,
+    season: str | None = None,
+    seasons: Sequence[str] | None = None,
 ) -> int:
     """Count catches matching the exact same filter contract as query_catches()."""
+    target_seasons = _resolve_season_filter(season, seasons)
     where_sql, params = _build_catch_filter_clauses(
         session_id=session_id,
         lake_name=lake_name,
@@ -1403,7 +1561,22 @@ def count_catches(
         date_to=date_to,
         inclusive_weight=inclusive_weight,
         has_photo=has_photo,
+        lake_names=lake_names,
+        swim_names=swim_names,
+        carp_types=carp_types,
+        rods=rods,
+        baits=baits,
+        rigs=rigs,
+        moon_phases=moon_phases,
+        pressure_trends=pressure_trends,
+        wind_directions=wind_directions,
     )
+    if target_seasons is not None:
+        sql = f"SELECT caught_at FROM catches {where_sql}"
+        with closing(get_connection(db_path)) as conn:
+            rows = conn.execute(sql, params).fetchall()
+        return sum(1 for r in rows if uk_meteorological_season(r["caught_at"]) in target_seasons)
+
     sql = f"SELECT COUNT(*) AS cnt FROM catches {where_sql}"
     with closing(get_connection(db_path)) as conn:
         row = conn.execute(sql, params).fetchone()
