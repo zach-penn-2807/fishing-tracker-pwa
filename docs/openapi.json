@@ -1156,15 +1156,64 @@
         "type": "object"
       },
       "ComparisonSideDTO": {
-        "description": "Canonical integer-gram metrics for one side of a Compare A vs B response.",
+        "description": "Canonical integer-gram metrics and effort-safe KPIs for one side of Compare A vs B.",
         "properties": {
           "avg_grams": {
             "title": "Avg Grams",
             "type": "integer"
           },
+          "blank_rate_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blank Rate Pct"
+          },
+          "closed_sessions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Sessions"
+          },
           "commons": {
             "title": "Commons",
             "type": "integer"
+          },
+          "effort_safe": {
+            "default": false,
+            "title": "Effort Safe",
+            "type": "boolean"
+          },
+          "hours_fished": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Fished"
+          },
+          "hours_per_fish": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours Per Fish"
           },
           "label": {
             "title": "Label",
@@ -3624,7 +3673,7 @@
   "paths": {
     "/api/analytics/compare": {
       "get": {
-        "description": "Compare two swims or two canonical moon phases side by side (optionally lake-scoped).",
+        "description": "Compare two lakes, swims, baits, UK seasons, or moon phases side by side (effort-safe).",
         "operationId": "get_analytics_compare_api_analytics_compare_get",
         "parameters": [
           {
@@ -3881,7 +3930,7 @@
     },
     "/api/catches": {
       "get": {
-        "description": "List catches with compound filtering, photo filtering, sorting, and mobile pagination.",
+        "description": "List catches with multi-value compound filtering, season filtering, sorting, and pagination.",
         "operationId": "list_catches_api_catches_get",
         "parameters": [
           {
@@ -3908,7 +3957,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -3924,7 +3976,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -3940,11 +3995,14 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "Mirror",
-                    "Common"
-                  ],
-                  "type": "string"
+                  "items": {
+                    "enum": [
+                      "Mirror",
+                      "Common"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -3960,12 +4018,15 @@
             "schema": {
               "anyOf": [
                 {
-                  "enum": [
-                    "Left",
-                    "Middle",
-                    "Right"
-                  ],
-                  "type": "string"
+                  "items": {
+                    "enum": [
+                      "Left",
+                      "Middle",
+                      "Right"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -3981,7 +4042,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -4031,7 +4095,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -4047,7 +4114,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -4063,7 +4133,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -4079,13 +4152,35 @@
             "schema": {
               "anyOf": [
                 {
-                  "type": "string"
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Wind Direction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "season",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Season"
             }
           },
           {

@@ -207,7 +207,7 @@ class RodSplitDTO(BaseModel):
 
 
 class ComparisonSideDTO(BaseModel):
-    """Canonical integer-gram metrics for one side of a Compare A vs B response."""
+    """Canonical integer-gram metrics and effort-safe KPIs for one side of Compare A vs B."""
 
     label: str
     value: str
@@ -217,6 +217,11 @@ class ComparisonSideDTO(BaseModel):
     max_grams: int
     avg_grams: int
     rods: dict[str, RodSplitDTO]
+    effort_safe: bool = False
+    closed_sessions: int | None = None
+    blank_rate_pct: float | None = None
+    hours_fished: float | None = None
+    hours_per_fish: float | None = None
 
     @classmethod
     def from_side(cls, side: ComparisonSide) -> ComparisonSideDTO:
@@ -236,6 +241,11 @@ class ComparisonSideDTO(BaseModel):
                 )
                 for rod, info in side.rods.items()
             },
+            effort_safe=bool(side.effort_safe),
+            closed_sessions=side.closed_sessions,
+            blank_rate_pct=side.blank_rate_pct,
+            hours_fished=side.hours_fished,
+            hours_per_fish=side.hours_per_fish,
         )
 
 

@@ -110,7 +110,7 @@ def get_analytics_compare(
     lake_name: str | None = None,
     ctx: RequestContext = Depends(get_request_context),
 ) -> ComparisonResponseDTO:
-    """Compare two swims or two canonical moon phases side by side (optionally lake-scoped)."""
+    """Compare two lakes, swims, baits, UK seasons, or moon phases side by side (effort-safe)."""
     scope = _clean_lake_scope(lake_name)
     summary = build_comparison_summary(
         mode,
