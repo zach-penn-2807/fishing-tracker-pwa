@@ -15,12 +15,15 @@ from typing import Any
 from src.utils.env_loader import DEFAULT_ENV_FILE, get_env_values
 
 PUBLIC_DEMO_ENV = "APP_PUBLIC_DEMO"
+REQUIRE_OWNER_AUTH_ENV = "APP_REQUIRE_OWNER_AUTH"
 LIVE_ACCESS_PIN_HASH_ENV = "LIVE_ACCESS_PIN_HASH"
 
 OWNER_TOKEN_COOKIE_NAME = "fishing_owner_token"
 DEFAULT_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60  # 90 days
 DEFAULT_MAX_FAILED_ATTEMPTS = 3
 DEFAULT_LOCKOUT_SECONDS = 60
+DEFAULT_LOCKOUT_LADDER_SECONDS: tuple[int, ...] = (60, 300, 1800, 7200)
+DEFAULT_LOCKOUT_ESCALATION_RESET_SECONDS = 7200  # 2 hours quiet period
 
 HASH_FORMAT_PREFIX = "pbkdf2_sha256"
 PBKDF2_ALGORITHM = "sha256"
@@ -31,14 +34,17 @@ TOKEN_VERSION = "v1"
 _TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 _FAILED_ATTEMPTS_KEY = "auth_failed_attempts"
 _LOCKED_UNTIL_KEY = "auth_locked_until_ts"
+_LOCKOUT_LEVEL_KEY = "auth_lockout_level"
+_LAST_LOCKOUT_END_KEY = "auth_last_lockout_end_ts"
 
 
 @dataclass(frozen=True)
 class AuthConfig:
-    """Resolved public-demo and owner-unlock configuration."""
+    """Resolved public-demo, private-lock, and owner-unlock configuration."""
 
     public_demo_enabled: bool
     pin_hash: str | None
+    require_owner_auth: bool = False
 
     @property
     def owner_unlock_configured(self) -> bool:
@@ -79,24 +85,27 @@ def load_auth_config(
     *,
     allow_dotenv: bool | None = None,
 ) -> AuthConfig:
-    """Load public-demo flag and owner passphrase hash from environment or local .env.
+    """Load public-demo, private-lock, and owner passphrase hash from environment or local .env.
 
     Automatically suppresses .env loading during pytest runs unless allow_dotenv=True.
     """
     values = get_env_values(
-        (PUBLIC_DEMO_ENV, LIVE_ACCESS_PIN_HASH_ENV),
+        (PUBLIC_DEMO_ENV, LIVE_ACCESS_PIN_HASH_ENV, REQUIRE_OWNER_AUTH_ENV),
         environ=environ,
         env_file=env_file,
         allow_dotenv=allow_dotenv,
     )
     raw_public_demo = values[PUBLIC_DEMO_ENV]
     raw_pin_hash = values[LIVE_ACCESS_PIN_HASH_ENV]
+    raw_require_owner_auth = values[REQUIRE_OWNER_AUTH_ENV]
 
     public_demo_enabled = raw_public_demo.lower() in _TRUTHY_VALUES
+    require_owner_auth = raw_require_owner_auth.lower() in _TRUTHY_VALUES
     pin_hash = raw_pin_hash or None
     return AuthConfig(
         public_demo_enabled=public_demo_enabled,
         pin_hash=pin_hash,
+        require_owner_auth=require_owner_auth,
     )
 
 
@@ -269,33 +278,68 @@ def get_lockout_status(
     )
 
 
+def _resolve_lockout_ladder(
+    lockout_seconds: int,
+    lockout_ladder: tuple[int, ...] | None,
+) -> tuple[int, ...]:
+    """Resolve the escalating lockout durations (60s -> 300s -> 1800s -> 7200s by default)."""
+    if lockout_ladder is not None:
+        cleaned = tuple(max(1, int(step)) for step in lockout_ladder)
+        if cleaned:
+            return cleaned
+    base = max(1, int(lockout_seconds))
+    if base == DEFAULT_LOCKOUT_SECONDS:
+        return DEFAULT_LOCKOUT_LADDER_SECONDS
+    return (base, base * 5, base * 30, base * 120)
+
+
 def record_failed_attempt(
     session_state: MutableMapping[str, Any],
     *,
     max_attempts: int = DEFAULT_MAX_FAILED_ATTEMPTS,
     lockout_seconds: int = DEFAULT_LOCKOUT_SECONDS,
+    lockout_ladder: tuple[int, ...] | None = None,
+    escalation_reset_seconds: int = DEFAULT_LOCKOUT_ESCALATION_RESET_SECONDS,
     now: datetime | None = None,
 ) -> LockoutStatus:
-    """Record a failed passphrase attempt and trigger a cooldown once max_attempts is reached."""
+    """Record a failed passphrase attempt and trigger an escalating cooldown once max_attempts is reached."""
     now_ts = _now_unix(now)
     current = get_lockout_status(session_state, now=now)
     if current.is_locked:
         return current
 
-    # Clear expired lockout counter before counting this new failure
+    # Clear expired lockout window before counting this new failure
     if _LOCKED_UNTIL_KEY in session_state:
-        session_state.pop(_LOCKED_UNTIL_KEY, None)
+        expired_until = session_state.pop(_LOCKED_UNTIL_KEY, None)
+        if isinstance(expired_until, (int, float)):
+            session_state[_LAST_LOCKOUT_END_KEY] = float(expired_until)
         session_state[_FAILED_ATTEMPTS_KEY] = 0
+
+    # Cool escalation back down to level 0 after a quiet period past the last lockout
+    last_lockout_end = session_state.get(_LAST_LOCKOUT_END_KEY)
+    if (
+        isinstance(last_lockout_end, (int, float))
+        and escalation_reset_seconds >= 0
+        and (now_ts - last_lockout_end) >= escalation_reset_seconds
+    ):
+        session_state.pop(_LOCKOUT_LEVEL_KEY, None)
+        session_state.pop(_LAST_LOCKOUT_END_KEY, None)
 
     attempts = int(session_state.get(_FAILED_ATTEMPTS_KEY, 0) or 0) + 1
     session_state[_FAILED_ATTEMPTS_KEY] = attempts
 
     if attempts >= max_attempts:
-        session_state[_LOCKED_UNTIL_KEY] = now_ts + lockout_seconds
+        ladder = _resolve_lockout_ladder(lockout_seconds, lockout_ladder)
+        level = max(0, int(session_state.get(_LOCKOUT_LEVEL_KEY, 0) or 0))
+        duration = ladder[min(level, len(ladder) - 1)]
+        lockout_end = now_ts + duration
+        session_state[_LOCKED_UNTIL_KEY] = lockout_end
+        session_state[_LOCKOUT_LEVEL_KEY] = min(level + 1, len(ladder) - 1)
+        session_state[_LAST_LOCKOUT_END_KEY] = lockout_end
         return LockoutStatus(
             is_locked=True,
             failed_attempts=attempts,
-            remaining_seconds=lockout_seconds,
+            remaining_seconds=duration,
         )
 
     return LockoutStatus(
@@ -306,9 +350,11 @@ def record_failed_attempt(
 
 
 def reset_lockout_state(session_state: MutableMapping[str, Any]) -> None:
-    """Clear failed-attempt counters and lockout timestamps from session state."""
+    """Clear failed-attempt counters, lockout timestamps, and escalation level from session state."""
     session_state.pop(_FAILED_ATTEMPTS_KEY, None)
     session_state.pop(_LOCKED_UNTIL_KEY, None)
+    session_state.pop(_LOCKOUT_LEVEL_KEY, None)
+    session_state.pop(_LAST_LOCKOUT_END_KEY, None)
 
 
 def attempt_owner_unlock(
@@ -318,10 +364,12 @@ def attempt_owner_unlock(
     *,
     max_attempts: int = DEFAULT_MAX_FAILED_ATTEMPTS,
     lockout_seconds: int = DEFAULT_LOCKOUT_SECONDS,
+    lockout_ladder: tuple[int, ...] | None = None,
+    escalation_reset_seconds: int = DEFAULT_LOCKOUT_ESCALATION_RESET_SECONDS,
     ttl_seconds: int = DEFAULT_TOKEN_TTL_SECONDS,
     now: datetime | None = None,
 ) -> UnlockResult:
-    """Validate an owner passphrase attempt with lockout enforcement and token issuance."""
+    """Validate an owner passphrase attempt with escalating lockout enforcement and token issuance."""
     if not is_valid_pin_hash_format(stored_hash):
         return UnlockResult(
             success=False,
@@ -354,6 +402,8 @@ def attempt_owner_unlock(
         session_state,
         max_attempts=max_attempts,
         lockout_seconds=lockout_seconds,
+        lockout_ladder=lockout_ladder,
+        escalation_reset_seconds=escalation_reset_seconds,
         now=now,
     )
     if updated.is_locked:

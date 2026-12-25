@@ -154,3 +154,30 @@ def notify_owner_lockout_triggered(
         timeout_seconds=timeout_seconds,
         opener=opener,
     )
+
+
+def notify_global_unlock_throttle(
+    *,
+    failed_attempts: int,
+    window_seconds: int,
+    retry_after_seconds: int,
+    now: datetime | None = None,
+    config: NotificationConfig | None = None,
+    timeout_seconds: float = DEFAULT_NOTIFY_TIMEOUT_SECONDS,
+    opener: UrlOpener | None = None,
+) -> bool:
+    """Alert the owner when container-wide failed unlock attempts trip the global throttle."""
+    stamp = _format_utc_timestamp(now)
+    window_minutes = max(1, round(window_seconds / 60))
+    return send_ntfy_alert(
+        title="Dad Fishing PWA: Global Unlock Throttle Triggered",
+        message=(
+            f"{failed_attempts} failed Owner Access attempts across all IPs within "
+            f"{window_minutes}m triggered a container-wide {retry_after_seconds}s throttle at {stamp}."
+        ),
+        priority="high",
+        tags="rotating_light,shield",
+        config=config,
+        timeout_seconds=timeout_seconds,
+        opener=opener,
+    )
