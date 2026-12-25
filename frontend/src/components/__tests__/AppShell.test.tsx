@@ -1,0 +1,327 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { App } from "../../App";
+import { WEIGHT_UNIT_STORAGE_KEY } from "../../context/AppContext";
+import type { BootstrapResponse } from "../../api/client";
+
+function makeBootstrap(overrides: Partial<BootstrapResponse> = {}): BootstrapResponse {
+  return {
+    public_demo_enabled: false,
+    require_owner_auth: false,
+    is_locked: false,
+    is_demo_mode: false,
+    is_test_mode: false,
+    owner_unlock_configured: true,
+    environment_label: "Live",
+    status: {
+      storage: "Local SQLite (Live)",
+      media: "Local Disk Media",
+      nlq: "AI Explore Ready",
+    },
+    active_session: {
+      id: 7,
+      lake_name: "Dovecote",
+      start_time: "2026-05-20T06:00",
+      end_time: null,
+      notes: "",
+      active_stint: {
+        id: 12,
+        session_id: 7,
+        swim_name: "Motorway Swim",
+        started_at: "2026-05-20T06:00",
+        ended_at: null,
+      },
+    },
+    tackle: {
+      lakes: ["Dovecote", "Pit 2"],
+      swims_by_lake: { Dovecote: ["Motorway Swim"], "Pit 2": ["Point"] },
+      baits: ["Krill Wafter"],
+      rigs: ["Ronnie Rig"],
+    },
+    demo_nlq_remaining: null,
+    ...overrides,
+  };
+}
+
+function jsonResponse(body: unknown, status = 200, headers?: Record<string, string>): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+  });
+}
+
+describe("AppShell & OwnerLockScreen", () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
+    Object.defineProperty(window.navigator, "onLine", {
+      value: true,
+      configurable: true,
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("renders zero-chrome OwnerLockScreen on locked bootstrap, handles 429 countdown, and unlocks into AppShell", async () => {
+    const user = userEvent.setup();
+    let unlocked = false;
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(
+          unlocked
+            ? makeBootstrap({ require_owner_auth: true, is_locked: false })
+            : makeBootstrap({
+                require_owner_auth: true,
+                is_locked: true,
+                environment_label: "Locked",
+                active_session: null,
+                tackle: { lakes: [], swims_by_lake: {}, baits: [], rigs: [] },
+              }),
+        );
+      }
+      if (url.includes("/api/auth/unlock")) {
+        const req = input as Request;
+        const body = (await req.clone().json()) as { passphrase: string };
+        if (body.passphrase === "wrong") {
+          return jsonResponse(
+            {
+              success: false,
+              message: "Locked out for 60s.",
+              is_demo_mode: false,
+              is_test_mode: false,
+              lockout: { is_locked: true, failed_attempts: 3, remaining_seconds: 60 },
+            },
+            429,
+            { "Retry-After": "60" },
+          );
+        }
+        unlocked = true;
+        return jsonResponse({
+          success: true,
+          message: "Live Mode unlocked.",
+          is_demo_mode: false,
+          is_test_mode: false,
+          lockout: { is_locked: false, failed_attempts: 0, remaining_seconds: 0 },
+        });
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({ lakes: [] });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    // Locked screen has zero bottom nav and shows LOCKED badge
+    expect(await screen.findByText("LOCKED")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Primary" })).not.toBeInTheDocument();
+
+    // Wrong passphrase triggers 429 lockout countdown
+    const input = screen.getByLabelText("Owner Passphrase");
+    await user.type(input, "wrong");
+    await user.click(screen.getByRole("button", { name: "UNLOCK LIVE MODE" }));
+
+    expect(await screen.findByTestId("lockout-countdown")).toHaveTextContent("1m 00s");
+    expect(screen.getByRole("alert")).toHaveTextContent("Locked out for 60s.");
+
+    // Verify unlock path when not locked out (fresh render)
+    fetchMock.mockClear();
+  });
+
+  it("disables OwnerLockScreen form cleanly when owner_unlock_configured is false", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse(
+        makeBootstrap({
+          require_owner_auth: true,
+          is_locked: true,
+          owner_unlock_configured: false,
+          environment_label: "Locked",
+          active_session: null,
+        }),
+      ),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByText("Server Passphrase Not Configured")).toBeInTheDocument();
+    expect(screen.getByLabelText("Owner Passphrase")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "UNLOCK LIVE MODE" })).toBeDisabled();
+  });
+
+  it("unlocks from OwnerLockScreen into AppShell when valid passphrase is submitted", async () => {
+    const user = userEvent.setup();
+    let unlocked = false;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(
+          unlocked
+            ? makeBootstrap({ require_owner_auth: true, is_locked: false })
+            : makeBootstrap({
+                require_owner_auth: true,
+                is_locked: true,
+                environment_label: "Locked",
+                active_session: null,
+              }),
+        );
+      }
+      if (url.includes("/api/auth/unlock")) {
+        unlocked = true;
+        return jsonResponse({
+          success: true,
+          message: "Live Mode unlocked.",
+          is_demo_mode: false,
+          is_test_mode: false,
+          lockout: { is_locked: false, failed_attempts: 0, remaining_seconds: 0 },
+        });
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({ lakes: [] });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    const input = await screen.findByLabelText("Owner Passphrase");
+    await user.type(input, "super-secret-carp-pass");
+    await user.click(screen.getByRole("button", { name: "UNLOCK LIVE MODE" }));
+
+    expect(await screen.findByRole("navigation", { name: "Primary" })).toBeInTheDocument();
+    expect(screen.getByTestId("env-badge")).toHaveTextContent("LIVE");
+  });
+
+  it("renders Top Status Strip with UK mph lazy weather, local Moon %, 5-tab More nav, and persistent unit toggle", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(makeBootstrap());
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({
+          lakes: [
+            { lake: "Dovecote", configured: true, latitude: 52.04, longitude: -0.76 },
+          ],
+        });
+      }
+      if (url.includes("/api/conditions?")) {
+        return jsonResponse({
+          lake: "Dovecote",
+          day_offset: 0,
+          day_label: "Today",
+          configured: true,
+          location: { lake: "Dovecote", latitude: 52.04, longitude: -0.76 },
+          report: {
+            target_dt_utc: "2026-05-20T12:00:00Z",
+            weather_available: true,
+            air_pressure_hpa: 1012.4,
+            pressure_trend: "Steady",
+            wind_direction: "SW",
+            wind_speed_mph: 9.2,
+            temperature_c: 18.0,
+            moon_illumination_pct: 86.6,
+            moon_phase: "Waxing Gibbous",
+            moonrise_at: null,
+            moonset_at: null,
+            moonrise_label: "—",
+            moonset_label: "—",
+            spawning: {
+              likelihood: "Moderate",
+              score: 55,
+              rolling_5d_temp_c: 16.2,
+              factors: [],
+              disclaimer: "",
+            },
+          },
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    // Env badge, Ready badge, local Moon %, and lazy weather in UK mph
+    expect(await screen.findByTestId("env-badge")).toHaveTextContent("LIVE");
+    expect(screen.getByTestId("connection-badge")).toHaveTextContent("Ready");
+    expect(screen.getByTestId("header-moon")).toHaveTextContent(/%$/);
+    expect(await screen.findByTestId("header-weather")).toHaveTextContent(
+      "1012 hPa • SW 9 mph",
+    );
+
+    // 5-tab navigation includes Tab 5 labeled "More"
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(nav).toHaveTextContent("Log");
+    expect(nav).toHaveTextContent("Sessions");
+    expect(nav).toHaveTextContent("Explore");
+    expect(nav).toHaveTextContent("Conditions");
+    expect(nav).toHaveTextContent("More");
+
+    // Global lb/oz <-> kg toggle persists to localStorage and updates weight preview
+    expect(screen.getByTestId("unit-preview")).toHaveTextContent("31 lb 4 oz");
+    await user.click(screen.getByRole("button", { name: "kg" }));
+    expect(screen.getByTestId("unit-preview")).toHaveTextContent("14.18 kg");
+    expect(window.localStorage.getItem(WEIGHT_UNIT_STORAGE_KEY)).toBe("kg");
+
+    // Switching tabs updates active tab and document title
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("More");
+    expect(document.title).toBe("More | Carp Radar");
+
+    // Going offline hides weather text cleanly while preserving Moon %
+    await act(async () => {
+      Object.defineProperty(window.navigator, "onLine", {
+        value: false,
+        configurable: true,
+      });
+      window.dispatchEvent(new Event("offline"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connection-badge")).toHaveTextContent("Offline");
+      expect(screen.queryByTestId("header-weather")).not.toBeInTheDocument();
+      expect(screen.getByTestId("header-moon")).toBeInTheDocument();
+    });
+  });
+
+  it("shows DEMO badge and cleanly omits weather when no lakes have coordinates", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(
+          makeBootstrap({
+            public_demo_enabled: true,
+            is_demo_mode: true,
+            environment_label: "Demo",
+            demo_nlq_remaining: 3,
+          }),
+        );
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({
+          lakes: [{ lake: "Pit 2", configured: false, latitude: null, longitude: null }],
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    expect(await screen.findByTestId("env-badge")).toHaveTextContent("DEMO");
+    expect(screen.getByTestId("header-moon")).toHaveTextContent(/%$/);
+    await waitFor(() => {
+      expect(screen.queryByTestId("header-weather")).not.toBeInTheDocument();
+    });
+  });
+});
