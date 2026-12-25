@@ -13,13 +13,17 @@ from typing import Any, Literal
 from src.database.db import (
     get_all_sessions,
     get_all_swim_stints,
+    normalize_season_name,
     query_catches,
     summarize_catches,
+    uk_meteorological_season,
 )
 from src.utils.analytics import (
     AnalyticsSnapshot,
     EffortSummary,
     build_analytics_snapshot,
+    compute_effort_summary,
+    duration_hours,
 )
 from src.utils.formatting import (
     format_carp_ratio,
@@ -46,8 +50,8 @@ NLQ_TRANSIENT_STATE_KEYS: tuple[str, ...] = (
     NLQ_QUESTION_INPUT_KEY,
 )
 
-ComparisonMode = Literal["swim", "moon"]
-VALID_COMPARISON_MODES: frozenset[str] = frozenset({"swim", "moon"})
+ComparisonMode = Literal["lake", "swim", "bait", "season", "moon"]
+VALID_COMPARISON_MODES: frozenset[str] = frozenset({"lake", "swim", "bait", "season", "moon"})
 _CANONICAL_MOON_PHASES: dict[str, str] = {phase.casefold(): phase for phase in MOON_PHASES}
 
 
@@ -72,6 +76,11 @@ class ComparisonSide:
     max_grams: int
     avg_grams: int
     rods: dict[str, dict[str, int]]
+    effort_safe: bool = False
+    closed_sessions: int | None = None
+    blank_rate_pct: float | None = None
+    hours_fished: float | None = None
+    hours_per_fish: float | None = None
 
 
 @dataclass(frozen=True)
@@ -150,21 +159,17 @@ def format_effort_kpis(
     }
 
 
-def _build_comparison_side(
+def _build_side_from_catches(
     *,
-    mode: ComparisonMode,
-    side_tag: Literal["A", "B"],
+    label: str,
     value: str,
-    lake_name: str | None,
-    db_path: Path | str | None,
+    catches: list[dict[str, Any]],
+    effort_safe: bool = False,
+    closed_sessions: int | None = None,
+    blank_rate_pct: float | None = None,
+    hours_fished: float | None = None,
+    hours_per_fish: float | None = None,
 ) -> ComparisonSide:
-    if mode == "swim":
-        catches = query_catches(lake_name=lake_name, swim_name=value, db_path=db_path)
-        label = f"Swim {side_tag}: {value}"
-    else:
-        catches = query_catches(lake_name=lake_name, moon_phase=value, db_path=db_path)
-        label = f"Moon {side_tag}: {value}"
-
     stats = summarize_catches(catches)
     return ComparisonSide(
         label=label,
@@ -175,7 +180,54 @@ def _build_comparison_side(
         max_grams=int(stats["max_grams"]),
         avg_grams=int(stats["avg_grams"]),
         rods=stats["rods"],
+        effort_safe=effort_safe,
+        closed_sessions=closed_sessions,
+        blank_rate_pct=blank_rate_pct,
+        hours_fished=hours_fished,
+        hours_per_fish=hours_per_fish,
     )
+
+
+def _compute_swim_side_effort(
+    *,
+    swim_value: str,
+    scoped_stints: list[dict[str, Any]],
+    closed_session_ids: set[int],
+    side_catches: list[dict[str, Any]],
+) -> tuple[float, float | None]:
+    """Compute completed-stint hours_fished and hours_per_fish for a single swim (Option B)."""
+    target_key = swim_value.casefold()
+    closed_hours = 0.0
+    closed_stint_ids: set[int] = set()
+
+    for stint in scoped_stints:
+        stint_swim = str(stint.get("swim_name") or "").strip()
+        if stint_swim.casefold() != target_key:
+            continue
+        hours = duration_hours(stint.get("started_at"), stint.get("ended_at"))
+        if hours is not None:
+            closed_hours += hours
+            if stint.get("id") is not None:
+                closed_stint_ids.add(int(stint["id"]))
+
+    closed_catch_count = 0
+    for catch in side_catches:
+        stint_id = catch.get("swim_stint_id")
+        session_id = catch.get("session_id")
+        in_closed_stint = (
+            (stint_id is not None and int(stint_id) in closed_stint_ids)
+            or (stint_id is None and session_id is not None and int(session_id) in closed_session_ids)
+        )
+        if in_closed_stint:
+            closed_catch_count += 1
+
+    rounded_hours = round(closed_hours, 2)
+    hpf = (
+        round(rounded_hours / closed_catch_count, 2)
+        if rounded_hours > 0 and closed_catch_count > 0
+        else None
+    )
+    return rounded_hours, hpf
 
 
 def build_comparison_summary(
@@ -186,14 +238,20 @@ def build_comparison_summary(
     *,
     lake_name: str | None = None,
 ) -> ComparisonSummary:
-    """Compute canonical Compare A vs B summaries for two swims or two moon phases.
+    """Compute canonical Compare A vs B summaries across lake, swim, bait, season, or moon.
 
-    Allows `value_a == value_b` so interactive dropdown switches never crash.
+    Computes Option B closed-interval effort stats only where mathematically valid:
+    - ``lake`` & ``season``: full closed-session effort (closed_sessions, blank_rate_pct, hours_fished, hours_per_fish).
+    - ``swim``: completed-stint hours_fished & hours_per_fish (blank_rate_pct & closed_sessions remain None).
+    - ``bait`` & ``moon``: catch-only (effort_safe=False, all effort fields None — Effort Math Trap).
+
+    Allows ``value_a == value_b`` so interactive dropdown switches never crash.
     """
     clean_mode = mode.strip().casefold()
     if clean_mode not in VALID_COMPARISON_MODES:
-        raise ValueError(f"Unsupported comparison mode {mode!r}; expected 'swim' or 'moon'.")
-    resolved_mode: ComparisonMode = "swim" if clean_mode == "swim" else "moon"
+        valid_modes = ", ".join(sorted(VALID_COMPARISON_MODES))
+        raise ValueError(f"Unsupported comparison mode {mode!r}; expected one of: {valid_modes}.")
+    resolved_mode: ComparisonMode = clean_mode  # type: ignore[assignment]
 
     clean_a = value_a.strip()
     clean_b = value_b.strip()
@@ -203,23 +261,153 @@ def build_comparison_summary(
     if resolved_mode == "moon":
         clean_a = _normalize_moon_phase_value(clean_a)
         clean_b = _normalize_moon_phase_value(clean_b)
+    elif resolved_mode == "season":
+        clean_a = normalize_season_name(clean_a)
+        clean_b = normalize_season_name(clean_b)
 
-    clean_lake = lake_name.strip() if lake_name and lake_name.strip() else None
+    # Comparing two lakes ignores any outer lake_name filter so neither lake is wiped out.
+    clean_lake = (
+        None
+        if resolved_mode == "lake"
+        else (lake_name.strip() if lake_name and lake_name.strip() else None)
+    )
 
-    side_a = _build_comparison_side(
-        mode=resolved_mode,
-        side_tag="A",
-        value=clean_a,
-        lake_name=clean_lake,
-        db_path=db_path,
-    )
-    side_b = _build_comparison_side(
-        mode=resolved_mode,
-        side_tag="B",
-        value=clean_b,
-        lake_name=clean_lake,
-        db_path=db_path,
-    )
+    if resolved_mode == "lake":
+        all_sessions = get_all_sessions(db_path=db_path)
+        matching_catches = query_catches(lake_names=[clean_a, clean_b], db_path=db_path)
+
+        def _lake_side(side_tag: Literal["A", "B"], val: str) -> ComparisonSide:
+            key = val.casefold()
+            side_sessions = [
+                s for s in all_sessions if str(s.get("lake_name") or "").strip().casefold() == key
+            ]
+            side_catches = [
+                c for c in matching_catches if str(c.get("lake_name") or "").strip().casefold() == key
+            ]
+            effort = compute_effort_summary(side_sessions, side_catches)
+            return _build_side_from_catches(
+                label=f"Lake {side_tag}: {val}",
+                value=val,
+                catches=side_catches,
+                effort_safe=True,
+                closed_sessions=effort.closed_sessions,
+                blank_rate_pct=effort.blank_rate_pct,
+                hours_fished=effort.total_hours_fished,
+                hours_per_fish=effort.hours_per_fish,
+            )
+
+        side_a = _lake_side("A", clean_a)
+        side_b = _lake_side("B", clean_b)
+    elif resolved_mode == "season":
+        scoped_sessions = get_all_sessions(lake_name=clean_lake, db_path=db_path)
+        scoped_catches = query_catches(lake_name=clean_lake, db_path=db_path)
+
+        def _season_side(side_tag: Literal["A", "B"], val: str) -> ComparisonSide:
+            # Credit session effort to the trip's start-date season, passing all scoped catches
+            # so cross-season trips (e.g. 31 May -> 2 Jun) are not falsely flagged as blanks.
+            side_sessions = [
+                s for s in scoped_sessions if uk_meteorological_season(s.get("start_time")) == val
+            ]
+            side_catches = [
+                c for c in scoped_catches if uk_meteorological_season(c.get("caught_at")) == val
+            ]
+            effort = compute_effort_summary(side_sessions, scoped_catches)
+            return _build_side_from_catches(
+                label=f"Season {side_tag}: {val}",
+                value=val,
+                catches=side_catches,
+                effort_safe=True,
+                closed_sessions=effort.closed_sessions,
+                blank_rate_pct=effort.blank_rate_pct,
+                hours_fished=effort.total_hours_fished,
+                hours_per_fish=effort.hours_per_fish,
+            )
+
+        side_a = _season_side("A", clean_a)
+        side_b = _season_side("B", clean_b)
+    elif resolved_mode == "swim":
+        scoped_sessions = get_all_sessions(lake_name=clean_lake, db_path=db_path)
+        scoped_stints = get_all_swim_stints(lake_name=clean_lake, db_path=db_path)
+        matching_catches = query_catches(
+            lake_name=clean_lake,
+            swim_names=[clean_a, clean_b],
+            db_path=db_path,
+        )
+        closed_session_ids = {
+            int(s["id"])
+            for s in scoped_sessions
+            if duration_hours(s.get("start_time"), s.get("end_time")) is not None
+        }
+
+        def _swim_side(side_tag: Literal["A", "B"], val: str) -> ComparisonSide:
+            key = val.casefold()
+            side_catches = [
+                c for c in matching_catches if str(c.get("swim_name") or "").strip().casefold() == key
+            ]
+            hours_fished, hpf = _compute_swim_side_effort(
+                swim_value=val,
+                scoped_stints=scoped_stints,
+                closed_session_ids=closed_session_ids,
+                side_catches=side_catches,
+            )
+            return _build_side_from_catches(
+                label=f"Swim {side_tag}: {val}",
+                value=val,
+                catches=side_catches,
+                effort_safe=True,
+                closed_sessions=None,
+                blank_rate_pct=None,
+                hours_fished=hours_fished,
+                hours_per_fish=hpf,
+            )
+
+        side_a = _swim_side("A", clean_a)
+        side_b = _swim_side("B", clean_b)
+    elif resolved_mode == "bait":
+        matching_catches = query_catches(
+            lake_name=clean_lake,
+            baits=[clean_a, clean_b],
+            db_path=db_path,
+        )
+
+        def _bait_side(side_tag: Literal["A", "B"], val: str) -> ComparisonSide:
+            key = val.casefold()
+            side_catches = [
+                c for c in matching_catches if str(c.get("bait") or "").strip().casefold() == key
+            ]
+            return _build_side_from_catches(
+                label=f"Bait {side_tag}: {val}",
+                value=val,
+                catches=side_catches,
+                effort_safe=False,
+            )
+
+        side_a = _bait_side("A", clean_a)
+        side_b = _bait_side("B", clean_b)
+    else:
+        matching_catches = query_catches(
+            lake_name=clean_lake,
+            moon_phases=[clean_a, clean_b],
+            db_path=db_path,
+        )
+
+        def _moon_side(side_tag: Literal["A", "B"], val: str) -> ComparisonSide:
+            key = val.casefold()
+            side_catches = [
+                c
+                for c in matching_catches
+                if str(c.get("moon_phase") or "").strip().casefold() == key
+            ]
+            return _build_side_from_catches(
+                label=f"Moon {side_tag}: {val}",
+                value=val,
+                catches=side_catches,
+                effort_safe=False,
+            )
+
+        side_a = _moon_side("A", clean_a)
+        side_b = _moon_side("B", clean_b)
+
     return ComparisonSummary(
         mode=resolved_mode,
         lake_scope=clean_lake,

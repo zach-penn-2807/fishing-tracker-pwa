@@ -1131,7 +1131,10 @@
           },
           "mode": {
             "enum": [
+              "lake",
               "swim",
+              "bait",
+              "season",
               "moon"
             ],
             "title": "Mode",
@@ -3630,7 +3633,10 @@
             "required": true,
             "schema": {
               "enum": [
+                "lake",
                 "swim",
+                "bait",
+                "season",
                 "moon"
               ],
               "title": "Mode",
