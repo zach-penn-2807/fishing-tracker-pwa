@@ -268,10 +268,10 @@ describe("AppShell & OwnerLockScreen", () => {
     expect(nav).toHaveTextContent("Conditions");
     expect(nav).toHaveTextContent("More");
 
-    // Global lb/oz <-> kg toggle persists to localStorage and updates weight preview
-    expect(screen.getByTestId("unit-preview")).toHaveTextContent("31 lb 4 oz");
+    // Global lb/oz <-> kg toggle persists to localStorage and switches LogTab WeightPad inputs
+    expect(screen.getByTestId("weight-lb-inputs")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "kg" }));
-    expect(screen.getByTestId("unit-preview")).toHaveTextContent("14.18 kg");
+    expect(screen.getByTestId("weight-kg-inputs")).toBeInTheDocument();
     expect(window.localStorage.getItem(WEIGHT_UNIT_STORAGE_KEY)).toBe("kg");
 
     // Switching tabs updates active tab and document title

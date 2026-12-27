@@ -1,4 +1,5 @@
 import { APP_TABS, useApp, type AppTabId } from "../context/AppContext";
+import { LogTab } from "../tabs/LogTab";
 import { formatDuration, formatWeight } from "../utils/formatting";
 import { OfflineQueueSheet } from "./OfflineQueueSheet";
 import {
@@ -276,76 +277,82 @@ export function AppShell() {
           id="main-content"
           className="flex-1 px-page-margin py-gutter-lg flex flex-col gap-gutter-md"
         >
-          <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
-            <div className="flex items-center justify-between gap-gutter-sm">
-              <div className="flex items-center gap-gutter-sm">
-                <PixelIcon name={currentTabMeta.icon} size={24} />
-                <h2 className="font-headline text-headline-md text-on-surface">
-                  {tabPlaceholder.heading}
+          {activeTab === "log" ? (
+            <LogTab />
+          ) : (
+            <>
+              <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
+                <div className="flex items-center justify-between gap-gutter-sm">
+                  <div className="flex items-center gap-gutter-sm">
+                    <PixelIcon name={currentTabMeta.icon} size={24} />
+                    <h2 className="font-headline text-headline-md text-on-surface">
+                      {tabPlaceholder.heading}
+                    </h2>
+                  </div>
+                  <span className="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant font-label text-label-sm text-secondary shrink-0">
+                    {tabPlaceholder.phaseNote}
+                  </span>
+                </div>
+
+                <p className="font-body text-body-md text-on-surface-variant">
+                  {tabPlaceholder.summary}
+                </p>
+
+                <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
+                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                      Environment
+                    </span>
+                    <span className="font-mono text-mono-lg text-primary tabular-nums">
+                      {bootstrap.environment_label}
+                    </span>
+                  </div>
+                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                      Known Lakes
+                    </span>
+                    <span className="font-mono text-mono-lg text-secondary tabular-nums">
+                      {bootstrap.tackle.lakes.length}
+                    </span>
+                  </div>
+                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                      Active Session
+                    </span>
+                    <span className="font-body text-body-md text-on-surface truncate">
+                      {activeSession ? activeSession.lake_name : "Idle"}
+                    </span>
+                  </div>
+                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
+                      Unit Preview
+                    </span>
+                    <span
+                      data-testid="unit-preview"
+                      className="font-mono text-mono-md text-on-surface tabular-nums"
+                    >
+                      {formatWeight(14175, weightUnit, false)}
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
+                <h2 className="font-headline text-title-md text-on-surface">
+                  Hydrated Telemetry &amp; Storage
                 </h2>
-              </div>
-              <span className="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant font-label text-label-sm text-secondary shrink-0">
-                {tabPlaceholder.phaseNote}
-              </span>
-            </div>
-
-            <p className="font-body text-body-md text-on-surface-variant">
-              {tabPlaceholder.summary}
-            </p>
-
-            <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
-              <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Environment
-                </span>
-                <span className="font-mono text-mono-lg text-primary tabular-nums">
-                  {bootstrap.environment_label}
-                </span>
-              </div>
-              <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Known Lakes
-                </span>
-                <span className="font-mono text-mono-lg text-secondary tabular-nums">
-                  {bootstrap.tackle.lakes.length}
-                </span>
-              </div>
-              <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Active Session
-                </span>
-                <span className="font-body text-body-md text-on-surface truncate">
-                  {activeSession ? activeSession.lake_name : "Idle"}
-                </span>
-              </div>
-              <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                  Unit Preview
-                </span>
-                <span
-                  data-testid="unit-preview"
-                  className="font-mono text-mono-md text-on-surface tabular-nums"
-                >
-                  {formatWeight(14175, weightUnit, false)}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-            <h2 className="font-headline text-title-md text-on-surface">
-              Hydrated Telemetry &amp; Storage
-            </h2>
-            <p className="font-body text-label-sm text-on-surface-variant">
-              Storage: <span className="text-on-surface">{bootstrap.status.storage}</span>
-            </p>
-            <p className="font-body text-label-sm text-on-surface-variant">
-              Media: <span className="text-on-surface">{bootstrap.status.media}</span>
-            </p>
-            <p className="font-body text-label-sm text-on-surface-variant">
-              AI Explore: <span className="text-on-surface">{bootstrap.status.nlq}</span>
-            </p>
-          </section>
+                <p className="font-body text-label-sm text-on-surface-variant">
+                  Storage: <span className="text-on-surface">{bootstrap.status.storage}</span>
+                </p>
+                <p className="font-body text-label-sm text-on-surface-variant">
+                  Media: <span className="text-on-surface">{bootstrap.status.media}</span>
+                </p>
+                <p className="font-body text-label-sm text-on-surface-variant">
+                  AI Explore: <span className="text-on-surface">{bootstrap.status.nlq}</span>
+                </p>
+              </section>
+            </>
+          )}
         </main>
 
         {/* Pinned Safe-Area Bottom 5-Tab Navigation */}
