@@ -27,6 +27,45 @@ textarea {
   font-size: max(1rem, 1em);
 }
 
+/* Remove native number spinner chrome on custom weight inputs */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Native modal <dialog> bottom sheets (Modern Web Guidance: contain backdrop & modal scroll) */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(0, 0, 0, 0.75);
+}
+
+dialog.carp-sheet {
+  margin: auto auto 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: 430px;
+  width: 100%;
+  max-height: 92dvh;
+  overflow: visible;
+}
+
+dialog.carp-sheet[open] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+
 /* High-contrast keyboard focus ring (WCAG 2.4.7 / 1.4.11) */
 :where(a[href], button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--color-primary);

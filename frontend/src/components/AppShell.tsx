@@ -1,5 +1,6 @@
 import { APP_TABS, useApp, type AppTabId } from "../context/AppContext";
 import { formatDuration, formatWeight } from "../utils/formatting";
+import { OfflineQueueSheet } from "./OfflineQueueSheet";
 import {
   PixelIcon,
   getMoonPhaseIconName,
@@ -75,6 +76,10 @@ export function AppShell() {
     setWeightUnit,
     isOnline,
     queuedCount,
+    openQueueSheet,
+    syncToast,
+    dismissSyncToast,
+    effectiveActiveSession,
     localMoon,
     headerWeather,
   } = useApp();
@@ -134,13 +139,15 @@ export function AppShell() {
                 </span>
 
                 {queuedCount > 0 && (
-                  <span
+                  <button
+                    type="button"
                     data-testid="queue-badge"
-                    role="status"
-                    className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-sm bg-offline text-on-offline font-label text-label-sm"
+                    onClick={openQueueSheet}
+                    aria-label={`${queuedCount} queued offline items — open queue`}
+                    className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-sm bg-offline text-on-offline font-label text-label-sm active:scale-[0.98] transition-transform duration-100"
                   >
                     {queuedCount} queued
-                  </span>
+                  </button>
                 )}
               </div>
 
@@ -182,13 +189,13 @@ export function AppShell() {
                 <h1 className="font-headline text-headline-lg text-on-surface truncate">
                   {currentTabMeta.label}
                 </h1>
-                {activeTab === "log" && activeSession && (
+                {activeTab === "log" && effectiveActiveSession && (
                   <p className="font-mono text-mono-md text-secondary tabular-nums truncate">
-                    {activeSession.lake_name}
-                    {activeSession.active_stint
-                      ? ` / ${activeSession.active_stint.swim_name}`
+                    {effectiveActiveSession.lake_name}
+                    {effectiveActiveSession.swim_name
+                      ? ` / ${effectiveActiveSession.swim_name}`
                       : ""}
-                    {` • ${formatDuration(activeSession.start_time)}`}
+                    {` • ${formatDuration(effectiveActiveSession.start_time)}`}
                   </p>
                 )}
               </div>
@@ -218,6 +225,51 @@ export function AppShell() {
             </div>
           </header>
         </div>
+
+        {/* Reconnect Sync Toast Banner */}
+        {syncToast && (
+          <div
+            role="status"
+            aria-live="polite"
+            data-testid="sync-toast"
+            className={`mx-page-margin mt-gutter-sm rounded bg-surface-container-high border ${
+              syncToast.tone === "warning" ? "border-offline" : "border-success"
+            } px-gutter-md py-gutter-sm flex items-center justify-between gap-gutter-sm`}
+          >
+            <div className="flex items-center gap-gutter-sm min-w-0">
+              <PixelIcon
+                name={syncToast.tone === "warning" ? "status-offline" : "status-sync"}
+                size={16}
+              />
+              <span
+                className={`font-body text-label-sm ${
+                  syncToast.tone === "warning" ? "text-offline" : "text-success"
+                }`}
+              >
+                {syncToast.message}
+              </span>
+            </div>
+            <div className="flex items-center gap-gutter-xs shrink-0">
+              {syncToast.hasFailedItems && (
+                <button
+                  type="button"
+                  onClick={openQueueSheet}
+                  className="min-h-[36px] px-gutter-sm rounded-sm bg-offline text-on-offline font-label text-label-sm"
+                >
+                  Review
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss sync notice"
+                onClick={dismissSyncToast}
+                className="min-w-[36px] min-h-[36px] rounded-sm bg-surface-container border border-outline-variant text-on-surface flex items-center justify-center"
+              >
+                <PixelIcon name="ui-close" size={14} />
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Main Scrollable Content Region */}
         <main
@@ -324,6 +376,8 @@ export function AppShell() {
             })}
           </nav>
         </div>
+
+        <OfflineQueueSheet />
       </div>
     </div>
   );

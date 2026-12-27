@@ -11,6 +11,32 @@ export type ConditionsLakesResponse = components["schemas"]["ConditionsLakesResp
 export type ConditionsLakeOption = components["schemas"]["ConditionsLakeOptionDTO"];
 export type ConditionsResponse = components["schemas"]["ConditionsResponseDTO"];
 
+export type SwimStintDTO = components["schemas"]["SwimStintDTO"];
+export type CatchDTO = components["schemas"]["CatchDTO"];
+export type CarpType = CatchDTO["carp_type"];
+export type RodPosition = CatchDTO["rod"];
+export type SessionSummaryDTO = components["schemas"]["SessionSummaryDTO"];
+export type SessionDetailDTO = components["schemas"]["SessionDetailDTO"];
+export type TackleOptionsDTO = components["schemas"]["TackleOptionsDTO"];
+export type SessionCreateRequest = components["schemas"]["SessionCreateRequest"];
+export type SessionUpdateRequest = components["schemas"]["SessionUpdateRequest"];
+export type SessionEndRequest = components["schemas"]["SessionEndRequest"];
+export type SessionDeleteResponse = components["schemas"]["SessionDeleteResponse"];
+export type SwitchSwimRequest = components["schemas"]["SwitchSwimRequest"];
+export type SwimStintUpdateRequest = components["schemas"]["SwimStintUpdateRequest"];
+export type StintDeleteResponse = components["schemas"]["StintDeleteResponse"];
+export type CatchCreateRequest = components["schemas"]["CatchCreateRequest"];
+export type CatchUpdateRequest = components["schemas"]["CatchUpdateRequest"];
+export type CatchMutationResponse = components["schemas"]["CatchMutationResponse"];
+export type CatchDeleteResponse = components["schemas"]["CatchDeleteResponse"];
+export type PhotoUploadResponseDTO = components["schemas"]["PhotoUploadResponseDTO"];
+export type OfflineActiveSessionDTO = components["schemas"]["OfflineActiveSessionDTO"];
+export type OfflineContextSnapshotDTO = components["schemas"]["OfflineContextSnapshotDTO"];
+export type OfflineContextResponseDTO = components["schemas"]["OfflineContextResponseDTO"];
+export type OfflineSyncResponseDTO = components["schemas"]["OfflineSyncResponseDTO"];
+export type OfflineSyncedEventDTO = components["schemas"]["OfflineSyncedEventDTO"];
+export type OfflineFailedEventDTO = components["schemas"]["OfflineFailedEventDTO"];
+
 export class ApiError extends Error {
   readonly status: number;
   readonly detail: string;
@@ -117,3 +143,34 @@ export const apiClient = createClient<paths>({
 });
 
 apiClient.use(authRedirectMiddleware);
+
+/** Upload a catch photo via multipart/form-data to POST /api/photos. */
+export async function uploadCatchPhotoFile(file: File): Promise<PhotoUploadResponseDTO> {
+  const formData = new FormData();
+  formData.append("file", file, file.name || "catch-photo.jpg");
+
+  const targetUrl = resolvedBaseUrl ? `${resolvedBaseUrl}/api/photos` : "/api/photos";
+  const response = await globalThis.fetch(targetUrl, {
+    method: "POST",
+    body: formData,
+    credentials: "same-origin",
+  });
+
+  if (response.status === 401) {
+    for (const listener of unauthorizedListeners) {
+      listener();
+    }
+  }
+
+  let payload: unknown = null;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = null;
+  }
+
+  if (!response.ok || !payload || typeof payload !== "object") {
+    throw toApiError(response, payload);
+  }
+  return payload as PhotoUploadResponseDTO;
+}
