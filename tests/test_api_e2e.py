@@ -408,6 +408,7 @@ def test_root_service_worker_and_spa_static_serving(
     )
     (dist_dir / "sw.js").write_text("// built-spa-sw-v2\n", encoding="utf-8")
     (dist_dir / "manifest.json").write_text('{"name":"Dad Catch Log SPA"}', encoding="utf-8")
+    (dist_dir / "manifest.webmanifest").write_text('{"name":"Carp Radar"}', encoding="utf-8")
     (assets_dir / "app-abc123.js").write_text("console.log('spa');\n", encoding="utf-8")
 
     # Symlink inside dist pointing outside dist (must be rejected by resolve().is_relative_to())
@@ -446,6 +447,11 @@ def test_root_service_worker_and_spa_static_serving(
         manifest = client.get("/manifest.json")
         assert manifest.status_code == 200
         assert manifest.json() == {"name": "Dad Catch Log SPA"}
+
+        webmanifest = client.get("/manifest.webmanifest")
+        assert webmanifest.status_code == 200
+        assert webmanifest.headers["content-type"].startswith("application/manifest+json")
+        assert webmanifest.json() == {"name": "Carp Radar"}
 
         # Hashed /assets/* bundles serve with 1-year immutable caching
         bundle = client.get("/assets/app-abc123.js")

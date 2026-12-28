@@ -46,6 +46,9 @@ _DOCS_CSP_EXEMPT_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc"})
 _SW_CACHE_CONTROL = "no-cache, no-store, must-revalidate"
 _SPA_HTML_CACHE_CONTROL = "no-cache"
 _IMMUTABLE_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
+_EXPLICIT_STATIC_MEDIA_TYPES: dict[str, str] = {
+    ".webmanifest": "application/manifest+json",
+}
 _HSTS_HEADER_VALUE = "max-age=31536000; includeSubDomains"
 _CSP_HEADER_VALUE = (
     "default-src 'self'; "
@@ -383,7 +386,8 @@ def create_app(
 
             static_file = _resolve_safe_dist_file(active_dist_dir, full_path)
             if static_file is not None:
-                return FileResponse(static_file)
+                media_type = _EXPLICIT_STATIC_MEDIA_TYPES.get(static_file.suffix.lower())
+                return FileResponse(static_file, media_type=media_type)
 
             return FileResponse(
                 index_html_path,

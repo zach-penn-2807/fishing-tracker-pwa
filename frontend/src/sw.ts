@@ -1,10 +1,10 @@
 /// <reference lib="webworker" />
 
+import { CACHE_PREFIX, shouldDeleteCacheKey } from "./offline/swCacheUtils";
+
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: ReadonlyArray<string | { url: string; revision?: string | null }>;
 };
-
-const CACHE_PREFIX = "carp-radar-shell-";
 
 interface PrecacheEntry {
   readonly url: string;
@@ -66,7 +66,7 @@ self.addEventListener("activate", (event: ExtendableEvent) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+            .filter((key) => shouldDeleteCacheKey(key, CACHE_NAME))
             .map((key) => caches.delete(key)),
         ),
       )
