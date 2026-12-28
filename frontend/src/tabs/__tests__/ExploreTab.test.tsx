@@ -271,6 +271,15 @@ describe("Tab 3: ExploreTab (Ask & Stats)", () => {
           demo_nlq_max_questions: 3,
         });
       }
+      if (url.includes("/api/catches")) {
+        return jsonResponse({
+          items: [makeCatch(1)],
+          total: 1,
+          limit: 20,
+          offset: 0,
+          has_more: false,
+        });
+      }
       return jsonResponse({ detail: "Not found" }, 404);
     });
 
@@ -307,13 +316,13 @@ describe("Tab 3: ExploreTab (Ask & Stats)", () => {
       expect(screen.getByTestId("nlq-answer-card")).toHaveTextContent("17.46 kg");
     });
 
-    // Refine in Filter jumps to Filter placeholder carrying filter pills over
+    // Refine in Filter jumps to live FilterPanel auto-hydrated with carried filter pills
     await user.click(screen.getByRole("button", { name: "Refine in Filter" }));
-    expect(await screen.findByTestId("explore-placeholder-filter")).toBeInTheDocument();
-    expect(screen.getByTestId("carried-filter-pills")).toHaveTextContent("Moon: Full Moon");
+    expect(await screen.findByTestId("filter-panel")).toBeInTheDocument();
+    expect(await screen.findByTestId("active-filter-chips")).toHaveTextContent("Moon: Full Moon");
   });
 
-  it("handles live AI query, XSS-safe Markdown, Demo 429 limit state, and Phase 18 placeholders", async () => {
+  it("handles live AI query, XSS-safe Markdown, Demo 429 limit state, and live Phase 18 panels", async () => {
     const user = userEvent.setup();
     let askCount = 0;
 
@@ -340,6 +349,51 @@ describe("Tab 3: ExploreTab (Ask & Stats)", () => {
           presets: PRESETS,
           demo_nlq_remaining: 1,
           demo_nlq_max_questions: 3,
+        });
+      }
+      if (url.includes("/api/analytics/compare")) {
+        return jsonResponse({
+          mode: "lake",
+          lake_scope: null,
+          side_a: {
+            label: "Lake A: Dovecote",
+            value: "Dovecote",
+            total: 4,
+            mirrors: 3,
+            commons: 1,
+            max_grams: 17463,
+            avg_grams: 12000,
+            rods: {},
+            effort_safe: true,
+            closed_sessions: 2,
+            blank_rate_pct: 0,
+            hours_fished: 36,
+            hours_per_fish: 9,
+          },
+          side_b: {
+            label: "Lake B: Pit 2",
+            value: "Pit 2",
+            total: 2,
+            mirrors: 1,
+            commons: 1,
+            max_grams: 13000,
+            avg_grams: 11000,
+            rods: {},
+            effort_safe: true,
+            closed_sessions: 1,
+            blank_rate_pct: 0,
+            hours_fished: 24,
+            hours_per_fish: 12,
+          },
+        });
+      }
+      if (url.includes("/api/catches")) {
+        return jsonResponse({
+          items: [makeCatch(1)],
+          total: 1,
+          limit: 12,
+          offset: 0,
+          has_more: false,
         });
       }
       if (url.includes("/api/nlq/ask")) {
@@ -392,11 +446,11 @@ describe("Tab 3: ExploreTab (Ask & Stats)", () => {
     // Presets remain clickable even when 0/3 Demo queries left
     expect(screen.getByRole("button", { name: "Top swims by catch rate" })).not.toBeDisabled();
 
-    // Check Compare & Gallery Phase 18 placeholders
+    // Verify live Compare & Gallery Phase 18 panels
     await user.click(screen.getByRole("tab", { name: "Compare" }));
-    expect(await screen.findByTestId("explore-placeholder-compare")).toBeInTheDocument();
+    expect(await screen.findByTestId("compare-panel")).toBeInTheDocument();
     await user.click(screen.getByRole("tab", { name: "Gallery" }));
-    expect(await screen.findByTestId("explore-placeholder-gallery")).toBeInTheDocument();
+    expect(await screen.findByTestId("gallery-panel")).toBeInTheDocument();
   });
 
   it("supports Stats lake scoping, Option B open-session notice, 3 segmented chart tabs, and offline cache fallback", async () => {

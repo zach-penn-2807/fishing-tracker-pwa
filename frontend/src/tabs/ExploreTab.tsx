@@ -4,6 +4,9 @@ import { PhotoLightbox, type LightboxPhotoItem } from "../components/PhotoLightb
 import { PixelIcon, type PixelIconName } from "../components/icons/PixelIcons";
 import { useApp } from "../context/AppContext";
 import { AskPanel } from "./explore/AskPanel";
+import { ComparePanel } from "./explore/ComparePanel";
+import { FilterPanel } from "./explore/FilterPanel";
+import { PhotoGalleryPanel } from "./explore/PhotoGalleryPanel";
 import { StatsPanel } from "./explore/StatsPanel";
 
 export type ExploreSubTabId = "ask" | "stats" | "compare" | "filter" | "gallery";
@@ -21,26 +24,6 @@ const EXPLORE_SUB_TABS: readonly ExploreSubTabMeta[] = [
   { id: "filter", label: "Filter", icon: "ui-filter" },
   { id: "gallery", label: "Gallery", icon: "media-camera" },
 ] as const;
-
-const PHASE18_PLACEHOLDERS: Readonly<
-  Record<"compare" | "filter" | "gallery", { readonly heading: string; readonly summary: string }>
-> = {
-  compare: {
-    heading: "Compare A vs. B",
-    summary:
-      "Side-by-side comparisons across Lake, Swim, Bait, Season, and Moon Phase (strictly honoring the Effort Math Trap).",
-  },
-  filter: {
-    heading: "Compound Filter",
-    summary:
-      "Multi-select filtering across lakes, swims, species, rods, baits, rigs, moon phases, pressure trends, and weight thresholds.",
-  },
-  gallery: {
-    heading: "PB Photo Gallery",
-    summary:
-      "2-column catch photo showcase sorted heaviest-first with full-screen Photo Lightbox inspection.",
-  },
-};
 
 export function ExploreTab() {
   const { bootstrap, isOnline, isColdOfflineBoot, sessionDataVersion } = useApp();
@@ -129,52 +112,26 @@ export function ExploreTab() {
 
       {subTab === "stats" && <StatsPanel onAllTimePbResolved={setAllTimePbGrams} />}
 
-      {(subTab === "compare" || subTab === "filter" || subTab === "gallery") && (
-        <section
-          data-testid={`explore-placeholder-${subTab}`}
-          className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md"
-        >
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <h2 className="font-headline text-headline-md text-on-surface">
-              {PHASE18_PLACEHOLDERS[subTab].heading}
-            </h2>
-            <span className="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant font-label text-label-sm text-secondary shrink-0">
-              Scheduled for Phase 18
-            </span>
-          </div>
+      {subTab === "compare" && (
+        <ComparePanel onSwitchToStats={() => setSubTab("stats")} />
+      )}
 
-          <p className="font-body text-body-md text-on-surface-variant">
-            {PHASE18_PLACEHOLDERS[subTab].summary}
-          </p>
+      {subTab === "filter" && (
+        <FilterPanel
+          allTimePbGrams={allTimePbGrams}
+          carriedFilterPills={carriedFilterPills}
+          onConsumeCarriedPills={() => setCarriedFilterPills([])}
+          onOpenPhoto={handleOpenPhoto}
+          onSwitchToStats={() => setSubTab("stats")}
+        />
+      )}
 
-          {subTab === "filter" && carriedFilterPills.length > 0 && (
-            <div
-              data-testid="carried-filter-pills"
-              className="rounded bg-surface-container border border-outline p-gutter-md flex flex-col gap-gutter-sm"
-            >
-              <span className="font-headline text-label-sm text-secondary">
-                Carried over from Ask Your Logbook:
-              </span>
-              <div className="flex flex-wrap gap-gutter-xs">
-                {carriedFilterPills.map((pill) => (
-                  <span
-                    key={pill}
-                    className="inline-flex items-center px-gutter-sm py-gutter-xs rounded-sm bg-secondary-container text-on-secondary-container border border-outline font-headline text-label-sm"
-                  >
-                    {pill}
-                  </span>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setCarriedFilterPills([])}
-                className="min-h-touch-min px-gutter-md rounded-sm bg-surface-container-low border border-outline-variant text-on-surface-variant font-headline text-label-sm"
-              >
-                Clear Carried Filters
-              </button>
-            </div>
-          )}
-        </section>
+      {subTab === "gallery" && (
+        <PhotoGalleryPanel
+          allTimePbGrams={allTimePbGrams}
+          onOpenPhoto={handleOpenPhoto}
+          onSwitchToStats={() => setSubTab("stats")}
+        />
       )}
 
       {/* Shared Photo Lightbox for Ask Matched Catch Thumbnails */}
