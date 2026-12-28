@@ -498,6 +498,24 @@ def test_root_service_worker_and_spa_static_serving(
         assert sw_fallback.status_code == 200
         assert "dad-fishing-pwa" in sw_fallback.text
 
+    # 3. Production SPA mode (docs disabled) returns true JSON 404s for docs/OpenAPI routes
+    # instead of falling through to index.html, while real client routes still serve SPA HTML.
+    prod_spa_api = create_app(
+        live_db_path=tmp_path / "prod_spa.db",
+        test_db_path=tmp_path / "prod_spa_test.db",
+        demo_dir=tmp_path / "demo_prod_spa",
+        auth_config_loader=lambda: AuthConfig(public_demo_enabled=True, pin_hash=None),
+        frontend_dist_dir=dist_dir,
+    )
+    with TestClient(prod_spa_api) as client:
+        for disabled_path in ("/docs", "/docs/", "/redoc", "/openapi.json"):
+            res = client.get(disabled_path)
+            assert res.status_code == 404, (disabled_path, res.status_code)
+            assert "detail" in res.json(), disabled_path
+        spa_page = client.get("/sessions")
+        assert spa_page.status_code == 200
+        assert "<div id='root'>SPA</div>" in spa_page.text
+
 
 def test_openapi_export_contract_and_drift_guard(tmp_path: Path) -> None:
     """Verify docs/openapi.json stays in sync with FastAPI routes and scripts/export_openapi.py works."""

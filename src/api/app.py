@@ -43,6 +43,7 @@ _UNSET: Any = object()
 _TRUTHY_VALUES = frozenset({"1", "true", "yes", "on"})
 _MUTATING_HTTP_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 _DOCS_CSP_EXEMPT_PATHS = frozenset({"/docs", "/docs/oauth2-redirect", "/redoc"})
+_DISABLED_DOCS_SPA_PATHS = frozenset({"docs", "docs/oauth2-redirect", "redoc", "openapi.json"})
 _SW_CACHE_CONTROL = "no-cache, no-store, must-revalidate"
 _SPA_HTML_CACHE_CONTROL = "no-cache"
 _IMMUTABLE_ASSET_CACHE_CONTROL = "public, max-age=31536000, immutable"
@@ -380,6 +381,8 @@ def create_app(
             if full_path == "api" or full_path.startswith("api/"):
                 raise LookupError("Not found.")
             if full_path == "assets" or full_path.startswith("assets/"):
+                raise LookupError("Not found.")
+            if not docs_enabled and full_path.rstrip("/") in _DISABLED_DOCS_SPA_PATHS:
                 raise LookupError("Not found.")
             if _is_unsafe_spa_path(full_path):
                 raise LookupError("Not found.")
