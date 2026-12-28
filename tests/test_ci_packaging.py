@@ -44,6 +44,7 @@ def test_gitignore_excludes_pytest_and_ruff_caches() -> None:
 
     assert ".pytest_cache/" in lines
     assert ".ruff_cache/" in lines
+    assert "cloudrun*.env.yaml" in lines
 
 
 def test_dockerignore_excludes_sensitive_and_local_artifacts() -> None:
@@ -66,6 +67,7 @@ def test_dockerignore_excludes_sensitive_and_local_artifacts() -> None:
         "tests/",
         "frontend/node_modules/",
         "frontend/dist/",
+        "cloudrun*.env.yaml",
     }
     missing = required_entries - lines
     assert not missing, f".dockerignore is missing required entries: {sorted(missing)}"

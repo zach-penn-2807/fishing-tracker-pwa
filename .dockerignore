@@ -27,6 +27,7 @@ data/media_local/
 .env
 .env.*
 cloudrun.env.yaml
+cloudrun*.env.yaml
 
 # Legacy ETL raw input, scripts, and outputs
 scripts/

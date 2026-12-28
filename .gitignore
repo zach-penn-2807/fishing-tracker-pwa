@@ -22,6 +22,7 @@ data/*.db-journal
 data/demo_sessions/
 data/media_local/
 cloudrun.env.yaml
+cloudrun*.env.yaml
 
 # Legacy fishing notes ETL raw input and generated outputs
 scripts/etl/raw_notes.txt
