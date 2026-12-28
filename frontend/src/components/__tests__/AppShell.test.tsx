@@ -390,4 +390,64 @@ describe("AppShell & OwnerLockScreen", () => {
     expect(await screen.findByTestId("conditions-tab")).toBeInTheDocument();
     expect(await screen.findByTestId("spawning-hero-card")).toBeInTheDocument();
   });
+
+  it("switches to live ExploreTab view from bottom navigation", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(makeBootstrap());
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({ lakes: [] });
+      }
+      if (url.includes("/api/analytics/snapshot")) {
+        return jsonResponse({
+          lake_scope: null,
+          summary: {
+            total_catches: 0,
+            mirror_count: 0,
+            common_count: 0,
+            personal_best_grams: 0,
+            average_weight_grams: 0,
+            total_sessions: 0,
+            closed_sessions: 0,
+            open_sessions_excluded: 0,
+            blank_sessions: 0,
+            blank_rate_pct: null,
+            total_hours_fished: 0,
+            closed_session_catches: 0,
+            hours_per_fish: null,
+          },
+          pb_progression: [],
+          hourly_bites_uk: [],
+          weight_grams_list: [],
+          swim_efficiency: [],
+          rod_breakdown: [],
+          bait_leaderboard: [],
+          rig_leaderboard: [],
+          bait_rig_matrix: [],
+          pressure_trend_breakdown: [],
+          wind_direction_breakdown: [],
+          moon_phase_breakdown: [],
+        });
+      }
+      if (url.includes("/api/nlq/presets")) {
+        return jsonResponse({
+          presets: [],
+          demo_nlq_remaining: null,
+          demo_nlq_max_questions: 3,
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+
+    await user.click(screen.getByRole("button", { name: "Explore" }));
+    expect(await screen.findByTestId("explore-tab")).toBeInTheDocument();
+    expect(await screen.findByTestId("ask-panel")).toBeInTheDocument();
+  });
 });

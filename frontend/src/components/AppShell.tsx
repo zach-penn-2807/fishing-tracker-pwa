@@ -1,5 +1,6 @@
 import { APP_TABS, useApp, type AppTabId } from "../context/AppContext";
 import { ConditionsTab } from "../tabs/ConditionsTab";
+import { ExploreTab } from "../tabs/ExploreTab";
 import { LogTab } from "../tabs/LogTab";
 import { SessionsTab } from "../tabs/SessionsTab";
 import { formatDuration, formatWeight } from "../utils/formatting";
@@ -283,6 +284,8 @@ export function AppShell() {
             <LogTab />
           ) : activeTab === "sessions" ? (
             <SessionsTab />
+          ) : activeTab === "explore" ? (
+            <ExploreTab />
           ) : activeTab === "conditions" ? (
             <ConditionsTab />
           ) : (
