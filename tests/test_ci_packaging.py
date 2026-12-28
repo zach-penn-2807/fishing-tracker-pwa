@@ -130,6 +130,23 @@ def test_github_actions_ci_workflow_runs_uv_ruff_and_pytest() -> None:
     assert "uv sync --frozen" in content
     assert "uv run ruff check" in content
     assert "uv run pytest" in content
+    assert "scripts/export_openapi.py --check" in content
+
+
+def test_github_actions_ci_workflow_runs_frontend_check_job() -> None:
+    workflow_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+    content = workflow_path.read_text(encoding="utf-8")
+
+    assert "frontend:" in content
+    assert "working-directory: frontend" in content
+    assert "actions/setup-node@v4" in content
+    assert 'node-version: "22"' in content
+    assert "cache: npm" in content
+    assert "frontend/package-lock.json" in content
+    assert "npm ci" in content
+    assert "npm run typecheck" in content
+    assert "npm run test" in content
+    assert "npm run build" in content
 
 
 def test_readme_includes_live_ci_status_badge() -> None:
