@@ -586,6 +586,7 @@ export function AppProvider({ children }: { readonly children: ReactNode }) {
     isColdOfflineBoot,
     isOnline,
     lastViewedLake,
+    sessionDataVersion,
   ]);
 
   const effectiveActiveSession = useMemo(

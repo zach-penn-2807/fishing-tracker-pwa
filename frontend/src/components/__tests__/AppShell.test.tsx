@@ -324,4 +324,70 @@ describe("AppShell & OwnerLockScreen", () => {
       expect(screen.queryByTestId("header-weather")).not.toBeInTheDocument();
     });
   });
+
+  it("switches to live SessionsTab and ConditionsTab views from bottom navigation", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(makeBootstrap());
+      }
+      if (url.includes("/api/analytics/snapshot")) {
+        return jsonResponse({ summary: { personal_best_grams: 0 } });
+      }
+      if (url.includes("/api/sessions")) {
+        return jsonResponse({ items: [], total: 0, limit: 10, offset: 0, has_more: false });
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({
+          lakes: [{ lake: "Dovecote", configured: true, latitude: 52.04, longitude: -0.76 }],
+        });
+      }
+      if (url.includes("/api/conditions?")) {
+        return jsonResponse({
+          lake: "Dovecote",
+          day_offset: 0,
+          day_label: "Today",
+          configured: true,
+          location: { lake: "Dovecote", latitude: 52.04, longitude: -0.76 },
+          report: {
+            target_dt_utc: "2026-05-20T12:00:00Z",
+            weather_available: true,
+            air_pressure_hpa: 1012.4,
+            pressure_trend: "Steady",
+            wind_direction: "SW",
+            wind_speed_mph: 9.2,
+            temperature_c: 18.0,
+            moon_illumination_pct: 86.6,
+            moon_phase: "Waxing Gibbous",
+            moonrise_at: null,
+            moonset_at: null,
+            moonrise_label: "None today",
+            moonset_label: "None today",
+            spawning: {
+              likelihood: "Moderate",
+              score: 55,
+              rolling_5d_temp_c: 16.2,
+              factors: [],
+              disclaimer: "",
+            },
+          },
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+
+    await screen.findByRole("navigation", { name: "Primary" });
+
+    await user.click(screen.getByRole("button", { name: "Sessions" }));
+    expect(await screen.findByTestId("sessions-list-view")).toBeInTheDocument();
+    expect(await screen.findByTestId("sessions-empty-state")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Conditions" }));
+    expect(await screen.findByTestId("conditions-tab")).toBeInTheDocument();
+    expect(await screen.findByTestId("spawning-hero-card")).toBeInTheDocument();
+  });
 });

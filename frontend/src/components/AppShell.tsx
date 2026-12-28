@@ -1,5 +1,7 @@
 import { APP_TABS, useApp, type AppTabId } from "../context/AppContext";
+import { ConditionsTab } from "../tabs/ConditionsTab";
 import { LogTab } from "../tabs/LogTab";
+import { SessionsTab } from "../tabs/SessionsTab";
 import { formatDuration, formatWeight } from "../utils/formatting";
 import { OfflineQueueSheet } from "./OfflineQueueSheet";
 import {
@@ -279,6 +281,10 @@ export function AppShell() {
         >
           {activeTab === "log" ? (
             <LogTab />
+          ) : activeTab === "sessions" ? (
+            <SessionsTab />
+          ) : activeTab === "conditions" ? (
+            <ConditionsTab />
           ) : (
             <>
               <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
