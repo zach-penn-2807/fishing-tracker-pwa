@@ -66,6 +66,85 @@ dialog.carp-sheet[open] {
   justify-content: flex-end;
 }
 
+/* Native fullscreen modal <dialog> for Photo Lightbox */
+dialog.carp-lightbox {
+  margin: 0 auto;
+  padding: 0;
+  border: 0;
+  background-color: var(--color-surface-container-lowest);
+  color: var(--color-on-surface);
+  max-width: 430px;
+  width: 100%;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  overflow-y: auto;
+}
+
+dialog.carp-lightbox[open] {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+/* Emerald Sonar -7..+7 day range slider (separate vendor blocks per Modern Web Guidance) */
+input[type="range"].sonar-slider {
+  --slider-track-size: 10px;
+  --slider-thumb-size: 28px;
+  --slider-track-radius: 6px;
+  --slider-thumb-radius: 8px;
+  --slider-track-color: var(--color-surface-container);
+  --slider-fill-color: var(--color-primary);
+  --slider-thumb-color: var(--color-primary);
+
+  appearance: none;
+  -webkit-appearance: none;
+  inline-size: 100%;
+  block-size: 40px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].sonar-slider::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  border: 1px solid var(--color-outline);
+  background: var(--slider-track-color);
+}
+
+input[type="range"].sonar-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  border: 2px solid var(--color-on-primary);
+}
+
+input[type="range"].sonar-slider::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  border: 1px solid var(--color-outline);
+  background: var(--slider-track-color);
+}
+
+input[type="range"].sonar-slider::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  border: 2px solid var(--color-on-primary);
+}
+
+input[type="range"].sonar-slider:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 4px;
+}
+
 /* High-contrast keyboard focus ring (WCAG 2.4.7 / 1.4.11) */
 :where(a[href], button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--color-primary);

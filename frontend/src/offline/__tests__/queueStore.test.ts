@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { OfflineSyncResponseDTO } from "../../api/client";
 import {
+  CACHED_CONDITIONS_LAKES_STORAGE_KEY,
+  CACHED_SESSIONS_STORAGE_KEY,
   OFFLINE_CONTEXT_STORAGE_KEY,
   OFFLINE_QUEUE_STORAGE_KEY,
   buildColdBootOfflineBootstrap,
@@ -12,9 +14,13 @@ import {
   deriveEffectiveOfflineSession,
   deriveQueuedCatchesForActiveSession,
   formatSyncToastMessage,
+  loadCachedConditionsLakes,
+  loadCachedSessions,
   loadOfflineContext,
   loadOfflineQueue,
   removeClearableEvents,
+  saveCachedConditionsLakes,
+  saveCachedSessions,
   saveOfflineContext,
   saveOfflineQueue,
   sortOfflineEventsChronologically,
@@ -209,5 +215,41 @@ describe("queueStore", () => {
 
     expect(formatSyncToastMessage(report, "lb")).toBe("Synced 24 lb 8 oz Mirror catch");
     expect(formatSyncToastMessage(report, "kg")).toBe("Synced 11.11 kg Mirror catch");
+  });
+
+  it("caches read-only sessions and conditions lake coordinates and wipes both on lock", () => {
+    saveCachedSessions({
+      items: [
+        {
+          id: 1,
+          lake_name: "Dovecote",
+          start_time: "2026-12-14T18:30",
+          end_time: "2026-12-16T13:42",
+          notes: "Winter session",
+          total_catches: 4,
+          mirror_count: 3,
+          common_count: 1,
+          pb_weight_grams: 17463,
+          photo_count: 2,
+          swims_fished: 3,
+        },
+      ],
+      total: 1,
+      lakeFilter: null,
+      savedAt: "2026-12-28T10:00:00Z",
+    });
+    saveCachedConditionsLakes([
+      { lake: "Dovecote", configured: true, latitude: 52.04, longitude: -0.76 },
+      { lake: "Pit 2", configured: false, latitude: null, longitude: null },
+    ]);
+
+    expect(window.localStorage.getItem(CACHED_SESSIONS_STORAGE_KEY)).toContain("Dovecote");
+    expect(window.localStorage.getItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY)).toContain("52.04");
+    expect(loadCachedSessions()?.items[0]?.lake_name).toBe("Dovecote");
+    expect(loadCachedConditionsLakes()).toHaveLength(2);
+
+    clearOfflineContextCache();
+    expect(loadCachedSessions()).toBeNull();
+    expect(loadCachedConditionsLakes()).toBeNull();
   });
 });

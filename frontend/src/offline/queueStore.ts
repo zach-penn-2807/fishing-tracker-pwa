@@ -11,9 +11,11 @@ import type {
   ActiveSessionSummary,
   BootstrapResponse,
   CarpType,
+  ConditionsLakeOption,
   OfflineContextSnapshotDTO,
   OfflineSyncResponseDTO,
   RodPosition,
+  SessionSummaryDTO,
 } from "../api/client";
 import { toLocalIsoMinute } from "../utils/datetime";
 import { formatWeight, type WeightUnit } from "../utils/formatting";
@@ -21,6 +23,15 @@ import { formatWeight, type WeightUnit } from "../utils/formatting";
 export const OFFLINE_QUEUE_STORAGE_KEY = "dad_fishing_offline_queue_v1";
 export const OFFLINE_CONTEXT_STORAGE_KEY = "dad_fishing_offline_context_v1";
 export const OFFLINE_META_STORAGE_KEY = "dad_fishing_offline_meta_v1";
+export const CACHED_SESSIONS_STORAGE_KEY = "carp_radar_cached_sessions_v1";
+export const CACHED_CONDITIONS_LAKES_STORAGE_KEY = "carp_radar_cached_conditions_lakes_v1";
+
+export interface CachedSessionsPayload {
+  readonly items: readonly SessionSummaryDTO[];
+  readonly total: number;
+  readonly lakeFilter: string | null;
+  readonly savedAt: string;
+}
 
 export interface OfflineStartSessionEvent {
   readonly event_id: string;
@@ -202,10 +213,67 @@ export function saveOfflineMeta(meta: OfflineEnvMeta): void {
   safeSetItem(OFFLINE_META_STORAGE_KEY, JSON.stringify(meta));
 }
 
-/** Clear cached offline context & env metadata (e.g. when locking Private Live Mode). */
+export function loadCachedSessions(): CachedSessionsPayload | null {
+  const raw = safeGetItem(CACHED_SESSIONS_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    if (!Array.isArray(obj.items)) {
+      return null;
+    }
+    return {
+      items: obj.items as SessionSummaryDTO[],
+      total: typeof obj.total === "number" ? obj.total : obj.items.length,
+      lakeFilter: typeof obj.lakeFilter === "string" ? obj.lakeFilter : null,
+      savedAt: typeof obj.savedAt === "string" ? obj.savedAt : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedSessions(payload: CachedSessionsPayload): void {
+  safeSetItem(CACHED_SESSIONS_STORAGE_KEY, JSON.stringify(payload));
+}
+
+export function loadCachedConditionsLakes(): ConditionsLakeOption[] | null {
+  const raw = safeGetItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return null;
+    }
+    return parsed.filter(
+      (item): item is ConditionsLakeOption =>
+        Boolean(item) &&
+        typeof item === "object" &&
+        typeof (item as Record<string, unknown>).lake === "string" &&
+        typeof (item as Record<string, unknown>).configured === "boolean",
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedConditionsLakes(lakes: readonly ConditionsLakeOption[]): void {
+  safeSetItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY, JSON.stringify(lakes));
+}
+
+/** Clear all cached offline snapshots & read-only lists (e.g. when locking Private Live Mode). */
 export function clearOfflineContextCache(): void {
   safeRemoveItem(OFFLINE_CONTEXT_STORAGE_KEY);
   safeRemoveItem(OFFLINE_META_STORAGE_KEY);
+  safeRemoveItem(CACHED_SESSIONS_STORAGE_KEY);
+  safeRemoveItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY);
 }
 
 /** Sort offline events chronologically matching src/utils/offline_sync.py priority rules. */
