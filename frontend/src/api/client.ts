@@ -26,9 +26,15 @@ export type NLQPresetsResponseDTO = components["schemas"]["NLQPresetsResponseDTO
 export type NLQPresetRunRequest = components["schemas"]["NLQPresetRunRequest"];
 export type NLQAskRequest = components["schemas"]["NLQAskRequest"];
 export type NLQResponseDTO = components["schemas"]["NLQResponseDTO"];
+export type ComparisonResponseDTO = components["schemas"]["ComparisonResponseDTO"];
+export type ComparisonSideDTO = components["schemas"]["ComparisonSideDTO"];
+export type RodSplitDTO = components["schemas"]["RodSplitDTO"];
+export type ComparisonMode = ComparisonResponseDTO["mode"];
 
 export type SwimStintDTO = components["schemas"]["SwimStintDTO"];
 export type CatchDTO = components["schemas"]["CatchDTO"];
+export type PaginatedCatchesDTO = components["schemas"]["PaginatedCatchesDTO"];
+export type CatchSortBy = "caught_at_desc" | "caught_at_asc" | "weight_desc";
 export type CarpType = CatchDTO["carp_type"];
 export type RodPosition = CatchDTO["rod"];
 export type SessionSummaryDTO = components["schemas"]["SessionSummaryDTO"];
