@@ -13,7 +13,7 @@ from src.database.db import (
     start_session,
     update_catch,
 )
-from src.ui.log_tab import (
+from src.services.catch_service import (
     ADD_NEW_OPTION,
     NONE_OPTION,
     build_optional_select_options,

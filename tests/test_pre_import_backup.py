@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from src.database.db import init_db, start_session
-from src.ui.transfer_page import (
+from src.services.transfer_service import (
     build_pre_import_backup_payload,
     can_execute_import,
     should_prompt_pre_import_backup,

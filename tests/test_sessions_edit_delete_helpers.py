@@ -18,15 +18,15 @@ from src.database.db import (
     update_session,
     update_swim_stint,
 )
-from src.ui.sessions_tab import _format_iso_minute, _parse_iso_dt
+from src.services.catch_service import format_iso_minute, parse_iso_dt
 
 
 def test_iso_helpers_round_trip() -> None:
     dt = datetime(2026, 6, 10, 14, 35, 42)
-    iso = _format_iso_minute(dt)
+    iso = format_iso_minute(dt)
     assert iso == "2026-06-10T14:35"
-    assert _parse_iso_dt(iso) == datetime(2026, 6, 10, 14, 35)
-    assert _parse_iso_dt(None) is None
+    assert parse_iso_dt(iso) == datetime(2026, 6, 10, 14, 35)
+    assert parse_iso_dt(None) is None
 
 
 def test_sessions_tab_backed_edit_and_delete_flows(tmp_path: Path) -> None:

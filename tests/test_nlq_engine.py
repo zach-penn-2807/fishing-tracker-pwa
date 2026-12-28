@@ -89,7 +89,8 @@ def test_all_five_presets_execute_offline_with_zero_api_calls(tmp_path: Path) ->
         assert res.is_supported is True
         assert res.error is None
         assert res.answer
-        assert res.figure is not None
+        assert res.chart_kind is not None
+        assert res.chart_data is not None
 
 
 def test_weight_conversion_and_inclusive_20lb_threshold(tmp_path: Path) -> None:
@@ -216,7 +217,8 @@ def test_unsupported_zero_match_and_unit_switching(tmp_path: Path) -> None:
         db_path=db_path,
     )
     assert unsupported.is_supported is False
-    assert unsupported.figure is None
+    assert unsupported.chart_kind is None
+    assert unsupported.chart_data is None
     assert "Fishing questions only" in unsupported.answer
 
     zero_match = execute_nlq_spec(
@@ -224,7 +226,8 @@ def test_unsupported_zero_match_and_unit_switching(tmp_path: Path) -> None:
         db_path=db_path,
     )
     assert zero_match.total_matched == 0
-    assert zero_match.figure is None
+    assert zero_match.chart_kind is None
+    assert zero_match.chart_data is None
     assert "Wind: N" in zero_match.answer
 
     spec = NLQQuerySpec(aggregation_intent="summary")

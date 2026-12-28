@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import inspect
 import json
-from datetime import date, time
 from pathlib import Path
 
 import pytest
@@ -20,12 +18,6 @@ from src.database.db import (
     start_session,
     switch_swim,
 )
-from src.ui.log_tab import (
-    _combine_date_and_time,
-    _render_log_catch_editor,
-    render_log_tab,
-)
-from src.utils import nlq_engine
 from src.utils.nlq import (
     GeminiConfig,
     NLQQuerySpec,
@@ -252,23 +244,16 @@ def _seed_nlq_structured_fixture(db_path: Path) -> None:
     end_session(s2, end_time="2026-05-16T18:00:00Z", db_path=db_path)
 
 
-def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
+def test_nlq_emits_structured_json_without_plotly(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     clear_nlq_cache()
     db_path = tmp_path / "nlq_struct.db"
     _seed_nlq_structured_fixture(db_path)
 
-    def _forbid_figure(*_args: object, **_kwargs: object) -> object:
-        raise AssertionError("Plotly figure builder must not run when include_figure=False")
-
-    monkeypatch.setattr(nlq_engine, "_build_recommended_figure", _forbid_figure)
-
-    # All 5 local presets produce JSON-serializable chart_data & headline_stats with figure=None
+    # All 5 local presets produce JSON-serializable chart_data & headline_stats
     for preset in NLQ_PRESETS:
-        res = run_nlq_preset(preset.id, db_path=db_path, include_figure=False)
-        assert res.figure is None
+        res = run_nlq_preset(preset.id, db_path=db_path)
         assert res.chart_kind == preset.spec.recommended_chart
         assert res.chart_data is not None
         assert res.headline_stats is not None
@@ -284,9 +269,7 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
             recommended_chart="bait_leaderboard",
         ),
         db_path=db_path,
-        include_figure=False,
     )
-    assert bait_max.figure is None
     assert bait_max.chart_kind == "bait_leaderboard"
     assert bait_max.chart_data is not None
     assert bait_max.chart_data["items"][0]["label"] == "Krill Pop-Up"
@@ -305,7 +288,6 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
             recommended_chart="pb_progression",
         ),
         db_path=db_path,
-        include_figure=False,
     )
     assert filtered.effort_safe is False
     assert filtered.chart_kind == "pb_progression"
@@ -321,7 +303,6 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
     no_chart = execute_nlq_spec(
         NLQQuerySpec(aggregation_intent="summary", recommended_chart="none"),
         db_path=db_path,
-        include_figure=False,
     )
     assert no_chart.chart_kind is None
     assert no_chart.chart_data is None
@@ -331,7 +312,6 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
     zero_match = execute_nlq_spec(
         NLQQuerySpec(wind_direction="N", aggregation_intent="summary"),
         db_path=db_path,
-        include_figure=False,
     )
     assert zero_match.chart_kind is None
     assert zero_match.chart_data is None
@@ -340,14 +320,13 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
     assert zero_match.headline_stats["pb_grams"] is None
     assert zero_match.headline_stats["winner"] is None
 
-    # ask_logbook forwards include_figure=False end-to-end
+    # ask_logbook emits pure JSON chart_data & headline_stats end-to-end
     ai_res = ask_logbook(
         "Show my biggest mirrors",
         db_path=db_path,
         scope_id="phase3_nlq",
         config=GeminiConfig(api_key="fake-key"),
         today_uk="2026-12-20",
-        include_figure=False,
         llm_caller=lambda *_a: {
             "is_supported": True,
             "carp_type": "Mirror",
@@ -357,7 +336,6 @@ def test_nlq_include_figure_false_skips_plotly_and_emits_structured_json(
             "recommended_chart": "weight_distribution",
         },
     )
-    assert ai_res.figure is None
     assert ai_res.chart_kind == "weight_distribution"
     assert ai_res.chart_data == {"weights_grams": [13608, 9072]}
     assert ai_res.headline_stats is not None
@@ -501,20 +479,4 @@ def test_offline_sync_attaches_structured_catch_metadata_across_outcomes(tmp_pat
     assert early_fail.weight_grams == 11340
     assert early_fail.rod == "Left"
 
-
-def test_overnight_session_catch_date_preserved_in_log_tab() -> None:
-    # Editing or logging a catch from yesterday preserves the chosen date + minute precision
-    yesterday = date(2026, 5, 10)
-    assert _combine_date_and_time(yesterday, time(23, 45, 59)) == "2026-05-10T23:45"
-
-    # Regression guard: _render_log_catch_editor must preserve caught_dt.date() and never call _combine_today_time
-    editor_src = inspect.getsource(_render_log_catch_editor)
-    assert "_combine_today_time" not in editor_src
-    assert "caught_dt.date()" in editor_src
-    assert "_combine_date_and_time(" in editor_src
-
-    # Regression guard: Log New Catch uses _combine_date_and_time with a Date of Catch picker
-    log_tab_src = inspect.getsource(render_log_tab)
-    assert 'key="log_new_catch_d"' in log_tab_src
-    assert "caught_at_iso = _combine_date_and_time(" in log_tab_src
 

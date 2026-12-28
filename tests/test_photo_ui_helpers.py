@@ -7,9 +7,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from src.ui.photo_ui import (
-    NEW_CATCH_PHOTO_NONCE_KEY,
-    bump_new_catch_photo_nonce,
+from src.services.catch_service import (
     cleanup_deleted_catch_photos,
     resolve_photo_for_catch_edit,
     upload_optional_catch_photo,
@@ -129,10 +127,3 @@ def test_resolve_photo_for_catch_edit_preserve_replace_remove_and_failed_replace
     assert rm_kwargs == {"photo_key": None}
     assert rm_obsolete == [current_key]
     assert rm_notice is None
-
-
-def test_bump_new_catch_photo_nonce_increments_cleanly() -> None:
-    state: dict[str, int] = {}
-    assert bump_new_catch_photo_nonce(state) == 1
-    assert state[NEW_CATCH_PHOTO_NONCE_KEY] == 1
-    assert bump_new_catch_photo_nonce(state) == 2

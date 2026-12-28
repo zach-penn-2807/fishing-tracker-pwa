@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from pathlib import Path
 
 from src.database.db import (
@@ -18,17 +18,16 @@ from src.database.db import (
     update_session,
     update_swim_stint,
 )
-from src.ui.log_tab import _combine_today_time, _format_iso_minute, _parse_iso_dt
+from src.services.catch_service import combine_date_and_time, format_iso_minute, parse_iso_dt
 
 
 def test_log_datetime_helpers() -> None:
-    now = datetime.now()
-    combined = _combine_today_time(time(9, 45))
-    assert combined == f"{now.date().isoformat()}T09:45"
+    combined = combine_date_and_time(date(2026, 6, 12), time(9, 45))
+    assert combined == "2026-06-12T09:45"
 
-    iso = _format_iso_minute(datetime(2026, 6, 12, 18, 5, 30))
+    iso = format_iso_minute(datetime(2026, 6, 12, 18, 5, 30))
     assert iso == "2026-06-12T18:05"
-    assert _parse_iso_dt(iso) == datetime(2026, 6, 12, 18, 5)
+    assert parse_iso_dt(iso) == datetime(2026, 6, 12, 18, 5)
 
 
 def test_active_session_edit_and_delete_flows(tmp_path: Path) -> None:

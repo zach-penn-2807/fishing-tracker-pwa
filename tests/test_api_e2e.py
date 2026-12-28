@@ -358,7 +358,7 @@ def test_root_service_worker_and_spa_static_serving(
     monkeypatch: Any,
 ) -> None:
     """Verify /sw.js headers, SPA static/fallback routing, 404 boundaries, traversal block, and /docs."""
-    # 1. Default API-only mode (frontend_dist_dir=None): serves repo static/sw.js, no SPA catch-all
+    # 1. API-only mode (frontend_dist_dir=None): /sw.js returns clean JSON 404, no SPA catch-all
     api_only = create_app(
         live_db_path=tmp_path / "api_only.db",
         test_db_path=tmp_path / "api_only_test.db",
@@ -368,31 +368,13 @@ def test_root_service_worker_and_spa_static_serving(
     )
     with TestClient(api_only) as client:
         sw_get = client.get("/sw.js")
-        assert sw_get.status_code == 200
-        assert sw_get.headers["content-type"].startswith("application/javascript")
-        assert sw_get.headers["service-worker-allowed"] == "/"
-        assert sw_get.headers["cache-control"] == "no-cache, no-store, must-revalidate"
-        assert "dad-fishing-pwa" in sw_get.text
+        assert sw_get.status_code == 404
+        assert "detail" in sw_get.json()
 
         sw_head = client.head("/sw.js")
-        assert sw_head.status_code == 200
-        assert sw_head.headers["service-worker-allowed"] == "/"
+        assert sw_head.status_code == 404
 
         assert client.get("/sessions/42").status_code == 404
-
-    # Missing sw.js in an empty static_dir -> clean JSON 404
-    missing_sw_api = create_app(
-        live_db_path=tmp_path / "no_sw.db",
-        test_db_path=tmp_path / "no_sw_test.db",
-        demo_dir=tmp_path / "demo_no_sw",
-        auth_config_loader=lambda: AuthConfig(public_demo_enabled=False, pin_hash=None),
-        frontend_dist_dir=None,
-        static_dir=tmp_path / "empty_static",
-    )
-    with TestClient(missing_sw_api) as client:
-        missing_sw = client.get("/sw.js")
-        assert missing_sw.status_code == 404
-        assert "detail" in missing_sw.json()
 
     # 2. Active SPA mode with built frontend_dist_dir (and a sibling secret file outside dist)
     secret_file = tmp_path / "secret.txt"
@@ -492,11 +474,11 @@ def test_root_service_worker_and_spa_static_serving(
         assert "/sw.js" not in openapi_paths
         assert "/{full_path}" not in openapi_paths
 
-        # Removing dist/sw.js falls back cleanly to static/sw.js
+        # Removing dist/sw.js returns clean JSON 404 (no legacy static/ fallback)
         (dist_dir / "sw.js").unlink()
-        sw_fallback = client.get("/sw.js")
-        assert sw_fallback.status_code == 200
-        assert "dad-fishing-pwa" in sw_fallback.text
+        sw_missing = client.get("/sw.js")
+        assert sw_missing.status_code == 404
+        assert "detail" in sw_missing.json()
 
     # 3. Production SPA mode (docs disabled) returns true JSON 404s for docs/OpenAPI routes
     # instead of falling through to index.html, while real client routes still serve SPA HTML.

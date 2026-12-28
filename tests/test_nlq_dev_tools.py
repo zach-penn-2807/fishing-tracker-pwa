@@ -1,15 +1,13 @@
-"""Headless unit tests for Step 10 Dev Tools AI status, state cleanup, and app.py wiring."""
+"""Headless unit tests for Step 10 Dev Tools AI status and state cleanup."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
-from src.ui.analytics_tab import (
+from src.services.analytics_service import (
     DEMO_NLQ_USED_COUNT_KEY,
     NLQ_ACTIVE_PAYLOAD_KEY,
     NLQ_QUESTION_INPUT_KEY,
 )
-from src.ui.dev_tools_page import (
+from src.services.app_service import (
     OWNER_UNLOCKED_STATE_KEY,
     TEST_MODE_STATE_KEY,
     clear_environment_transient_state,
@@ -60,9 +58,3 @@ def test_clear_environment_transient_state_clears_nlq_display_but_preserves_demo
     assert state[TEST_MODE_STATE_KEY] is True
     assert state[OWNER_UNLOCKED_STATE_KEY] is True
     assert state[DEMO_NLQ_USED_COUNT_KEY] == 2
-
-
-def test_app_py_wires_is_demo_mode_into_render_analytics_tab() -> None:
-    app_source = (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8")
-    assert "render_analytics_tab(" in app_source
-    assert "is_demo_mode=mode.is_demo_mode" in app_source

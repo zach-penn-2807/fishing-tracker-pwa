@@ -34,7 +34,6 @@ from src.utils.notifications import NotificationConfig, UrlOpener
 from src.utils.weather import UrlOpener as WeatherUrlOpener
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-DEFAULT_STATIC_DIR = REPO_ROOT / "static"
 DEFAULT_FRONTEND_DIST_DIR = REPO_ROOT / "frontend" / "dist"
 FRONTEND_DIST_ENV_VAR = "FRONTEND_DIST_DIR"
 DISABLE_API_DOCS_ENV = "DISABLE_API_DOCS"
@@ -215,7 +214,6 @@ def create_app(
     demo_session_count: int | None = None,
     demo_rng_seed: int | None = None,
     frontend_dist_dir: Path | str | None | object = _UNSET,
-    static_dir: Path | str = DEFAULT_STATIC_DIR,
     enable_docs: bool | None = None,
 ) -> FastAPI:
     """Create and configure the Dad Fishing PWA FastAPI application."""
@@ -338,17 +336,12 @@ def create_app(
     api.include_router(dev_tools_router)
 
     active_dist_dir = _resolve_frontend_dist_dir(frontend_dist_dir)
-    fallback_static_dir = Path(static_dir)
 
     @api.api_route("/sw.js", methods=["GET", "HEAD"], include_in_schema=False)
     def serve_service_worker() -> FileResponse:
-        """Serve the root-scoped Service Worker with explicit scope and no-cache headers."""
-        candidates: list[Path] = []
+        """Serve the root-scoped Service Worker strictly from the built frontend dist."""
         if active_dist_dir is not None:
-            candidates.append(active_dist_dir / "sw.js")
-        candidates.append(fallback_static_dir / "sw.js")
-
-        for sw_path in candidates:
+            sw_path = active_dist_dir / "sw.js"
             if sw_path.is_file():
                 return FileResponse(
                     sw_path,

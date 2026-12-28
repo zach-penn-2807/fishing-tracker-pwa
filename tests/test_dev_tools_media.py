@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from src.ui.dev_tools_page import format_media_storage_status
+from src.services.app_service import format_media_storage_status
 from src.utils.media import (
     R2_ACCESS_KEY_ENV,
     R2_BUCKET_ENV,

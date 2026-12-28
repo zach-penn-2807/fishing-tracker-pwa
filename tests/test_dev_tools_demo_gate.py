@@ -6,8 +6,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from src.database.demo_sandbox import DEMO_DB_PATH_STATE_KEY, provision_demo_sandbox
-from src.ui.auth_cookie import pop_pending_cookie_action
-from src.ui.dev_tools_page import (
+from src.services.app_service import (
     OWNER_UNLOCKED_STATE_KEY,
     TEST_MODE_STATE_KEY,
     can_mutate_sandbox_data,
@@ -88,6 +87,8 @@ def test_handle_owner_unlock_submit_releases_sandbox_queues_cookie_and_locks_cle
     )
     assert demo_db.exists()
 
+    cookie_events: list[tuple[str, str | None]] = []
+
     # Wrong passphrase fails without unlocking or deleting sandbox
     bad = handle_owner_unlock_submit(
         "wrong-pass",
@@ -95,19 +96,21 @@ def test_handle_owner_unlock_submit_releases_sandbox_queues_cookie_and_locks_cle
         state,
         demo_dir=demo_dir,
         now=now,
+        on_cookie_set=lambda token: cookie_events.append(("set", token)),
     )
     assert bad.success is False
     assert state.get(OWNER_UNLOCKED_STATE_KEY) is not True
     assert demo_db.exists()
-    assert pop_pending_cookie_action(state) is None
+    assert cookie_events == []
 
-    # Correct passphrase unlocks Live Mode, deletes demo sandbox, clears transient state, queues cookie
+    # Correct passphrase unlocks Live Mode, deletes demo sandbox, clears transient state, invokes cookie callback
     good = handle_owner_unlock_submit(
         "owner-passphrase-2026",
         stored_hash,
         state,
         demo_dir=demo_dir,
         now=now + timedelta(seconds=5),
+        on_cookie_set=lambda token: cookie_events.append(("set", token)),
     )
     assert good.success is True
     assert good.token is not None
@@ -117,17 +120,14 @@ def test_handle_owner_unlock_submit_releases_sandbox_queues_cookie_and_locks_cle
     assert DEMO_DB_PATH_STATE_KEY not in state
     assert not demo_db.exists()
     assert "transfer_working_payload" not in state
+    assert cookie_events == [("set", good.token)]
 
-    queued_set = pop_pending_cookie_action(state)
-    assert queued_set is not None
-    assert queued_set[0] == "set"
-    assert queued_set[1] == good.token
-
-    # Locking clears unlock flag and queues cookie deletion
+    # Locking clears unlock flag and invokes cookie clear callback
     state[TEST_MODE_STATE_KEY] = True
-    handle_owner_lock(state)
+    handle_owner_lock(
+        state,
+        on_cookie_clear=lambda: cookie_events.append(("clear", None)),
+    )
     assert state[OWNER_UNLOCKED_STATE_KEY] is False
     assert state[TEST_MODE_STATE_KEY] is False
-
-    queued_clear = pop_pending_cookie_action(state)
-    assert queued_clear == ("clear", None, 0)
+    assert cookie_events[-1] == ("clear", None)

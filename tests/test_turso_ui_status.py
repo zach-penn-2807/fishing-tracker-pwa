@@ -6,7 +6,7 @@ from pathlib import Path
 
 from src.database.config import TURSO_TOKEN_ENV, TURSO_URL_ENV
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH
-from src.ui.dev_tools_page import format_storage_status
+from src.services.app_service import format_storage_status
 
 
 def test_live_storage_status_shows_turso_host_without_leaking_token() -> None:

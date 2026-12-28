@@ -15,8 +15,9 @@ from src.database.db import (
     switch_swim,
     update_catch,
 )
-from src.ui.log_tab import ADD_NEW_OPTION, NONE_OPTION
-from src.ui.sessions_tab import (
+from src.services.catch_service import (
+    ADD_NEW_OPTION,
+    NONE_OPTION,
     build_optional_select_options,
     format_bait_rig_caption,
     resolve_optional_select_value,

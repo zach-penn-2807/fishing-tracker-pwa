@@ -155,7 +155,7 @@ def build_offline_context_snapshot(
     primary_unit: str = "lb",
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    """Build a lightweight read-only snapshot of active session & tackle options for offline.html."""
+    """Build a lightweight read-only snapshot of active session & tackle options for the offline queue."""
     active = get_active_session(db_path=db_path)
     tackle = get_tackle_options(db_path=db_path)
 

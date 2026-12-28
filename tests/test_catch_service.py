@@ -33,8 +33,6 @@ from src.services.catch_service import (
     delete_stint_with_media,
     edit_catch_record,
 )
-from src.ui import formatting as ui_formatting
-from src.utils import formatting as utils_formatting
 from src.utils.media import load_catch_photo, upload_catch_photo
 from src.utils.weather import clear_weather_cache
 
@@ -100,8 +98,8 @@ def _offline_opener(req: Any, timeout: float = 0.0) -> Any:
     raise TimeoutError("simulated offline")
 
 
-def test_layer_boundaries_and_formatting_shim_parity() -> None:
-    """Assert zero src.ui/streamlit imports in src/utils and src/services, and zero sessions_tab -> log_tab imports."""
+def test_layer_boundaries_zero_legacy_ui_imports() -> None:
+    """Assert zero src.ui/streamlit imports in src/utils and src/services."""
     for folder in (REPO_ROOT / "src" / "utils", REPO_ROOT / "src" / "services"):
         for py_file in sorted(folder.glob("*.py")):
             modules = _iter_imported_modules(py_file)
@@ -114,14 +112,6 @@ def test_layer_boundaries_and_formatting_shim_parity() -> None:
                 or mod.startswith("src.ui.")
             ]
             assert forbidden == [], f"{py_file.name} has forbidden UI/Streamlit imports: {forbidden}"
-
-    sessions_imports = _iter_imported_modules(REPO_ROOT / "src" / "ui" / "sessions_tab.py")
-    assert not any(
-        mod == "src.ui.log_tab" or mod.startswith("src.ui.log_tab.") for mod in sessions_imports
-    )
-
-    for symbol in ui_formatting.__all__:
-        assert getattr(ui_formatting, symbol) is getattr(utils_formatting, symbol)
 
 
 def test_create_catch_record_weather_photo_and_non_blocking_fallbacks(tmp_path: Path) -> None:

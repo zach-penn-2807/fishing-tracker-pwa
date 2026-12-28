@@ -16,8 +16,8 @@ from src.database.db import (
 )
 from src.database.env import is_database_empty
 from src.database.transfer_db import import_v2_bundle
-from src.ui.dev_tools_page import TEST_MODE_STATE_KEY, clear_environment_transient_state
-from src.ui.transfer_page import (
+from src.services.app_service import TEST_MODE_STATE_KEY, clear_environment_transient_state
+from src.services.transfer_service import (
     build_pre_import_backup_payload,
     can_execute_import,
     should_prompt_pre_import_backup,

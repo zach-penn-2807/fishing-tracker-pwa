@@ -11,7 +11,7 @@ from src.database.transfer_db import (
     import_v2_bundle,
     preview_import_bundle,
 )
-from src.ui.transfer_page import apply_anomaly_edits, resolve_deflagged_refs
+from src.services.transfer_service import apply_anomaly_edits, resolve_deflagged_refs
 
 
 class TestTransferStep4E2E(unittest.TestCase):

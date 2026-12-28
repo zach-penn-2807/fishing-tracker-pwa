@@ -1,9 +1,8 @@
-"""Unit tests for Dev Tools state-bleed prevention and modular section registry."""
+"""Unit tests for Dev Tools state-bleed prevention."""
 
 from __future__ import annotations
 
-from src.ui.dev_tools_page import (
-    DEV_TOOLS_SECTIONS,
+from src.services.app_service import (
     TEST_MODE_STATE_KEY,
     clear_environment_transient_state,
 )
@@ -35,10 +34,3 @@ def test_clear_environment_transient_state_prevents_bleed() -> None:
     assert "transfer_pre_import_backup_downloaded" in removed
     assert "anom_0_session_sess_001_start_time" in removed
     assert "flag_match_0_sess_001_catch_01" in removed
-
-
-def test_dev_tools_sections_registry_is_extensible() -> None:
-    labels = [label for label, _ in DEV_TOOLS_SECTIONS]
-    assert "Environment & Test Data" in labels
-    assert "Backup & Import/Export" in labels
-    assert all(callable(fn) for _, fn in DEV_TOOLS_SECTIONS)

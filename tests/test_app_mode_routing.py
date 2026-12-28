@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from app import resolve_app_mode
 from src.database.db import get_all_sessions
 from src.database.env import LIVE_DB_PATH, TEST_DB_PATH, is_demo_db_path
-from src.ui.dev_tools_page import (
+from src.services.app_service import (
     OWNER_UNLOCKED_STATE_KEY,
     TEST_MODE_STATE_KEY,
     handle_owner_lock,
+    resolve_app_mode,
 )
 from src.utils.auth import AuthConfig, create_owner_token, hash_passphrase
 

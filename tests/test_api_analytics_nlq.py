@@ -18,7 +18,6 @@ from src.api.session_store import (
 )
 from src.database.db import end_session, get_catch_by_id, init_db, log_catch, start_session
 from src.services.analytics_service import DEMO_NLQ_MAX_QUESTIONS
-from src.utils import nlq_engine
 from src.utils.auth import AuthConfig, hash_passphrase
 from src.utils.nlq import GeminiConfig, clear_nlq_cache
 
@@ -307,15 +306,9 @@ def test_analytics_compare_swims_moons_lake_scope_and_validation(tmp_path: Path)
 
 def test_nlq_presets_listing_execution_units_max_catches_and_404(
     tmp_path: Path,
-    monkeypatch: Any,
 ) -> None:
     """Verify GET /api/nlq/presets, all 5 POST presets with zero Plotly/LLM, max_catches cap, and 404."""
     clear_nlq_cache()
-
-    def _forbid_plotly(*_args: object, **_kwargs: object) -> Any:
-        raise AssertionError("Plotly figure builder must never be invoked by FastAPI NLQ routes!")
-
-    monkeypatch.setattr(nlq_engine, "_build_recommended_figure", _forbid_plotly)
 
     llm_calls = [0]
 
@@ -397,15 +390,9 @@ def test_nlq_presets_listing_execution_units_max_catches_and_404(
 
 def test_nlq_ask_demo_quota_cached_repeats_and_semantic_error_statuses(
     tmp_path: Path,
-    monkeypatch: Any,
 ) -> None:
     """Verify Demo 3-question cap, cache-first repeats at 0 remaining, Live uncapped, and 200/422/429/503."""
     clear_nlq_cache()
-
-    def _forbid_plotly(*_args: object, **_kwargs: object) -> Any:
-        raise AssertionError("Plotly figure builder must never be invoked by FastAPI NLQ routes!")
-
-    monkeypatch.setattr(nlq_engine, "_build_recommended_figure", _forbid_plotly)
 
     llm_calls = [0]
     mode_box = ["ok"]
@@ -654,8 +641,12 @@ def test_nlq_and_analytics_strict_live_demo_isolation_zero_plotly_and_openapi(
         assert test_snap["summary"]["total_catches"] == 1
         assert test_snap["summary"]["personal_best_grams"] == 11111
 
-    # AST guard: zero plotly, streamlit, or src.ui imports in Phase 9 API modules
-    for rel_path in ("src/api/schemas/analytics.py", "src/api/routers/analytics.py"):
+    # AST guard: zero plotly, streamlit, or src.ui imports in NLQ & Phase 9 API modules
+    for rel_path in (
+        "src/api/schemas/analytics.py",
+        "src/api/routers/analytics.py",
+        "src/utils/nlq_engine.py",
+    ):
         modules = _iter_imported_modules(REPO_ROOT / rel_path)
         forbidden = [
             mod

@@ -19,7 +19,7 @@ from src.database.db import (
     update_session,
     update_swim_stint,
 )
-from src.ui.formatting import lb_oz_to_grams
+from src.utils.formatting import lb_oz_to_grams
 
 
 def test_update_and_delete_catch_with_moon_and_stint_mismatch(tmp_path: Path) -> None:

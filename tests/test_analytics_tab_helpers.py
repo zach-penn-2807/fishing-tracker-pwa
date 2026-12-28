@@ -1,11 +1,11 @@
-"""Headless unit tests for src/ui/analytics_tab.py pure helpers."""
+"""Headless unit tests for src/services/analytics_service.py pure helpers."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from src.database.db import end_session, init_db, log_catch, start_session
-from src.ui.analytics_tab import (
+from src.services.analytics_service import (
     ALL_LAKES_OPTION,
     build_analytics_lake_options,
     format_effort_kpis,

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 from urllib.error import URLError
 
-from src.ui.dev_tools_page import handle_owner_unlock_submit
+from src.services.app_service import handle_owner_unlock_submit
 from src.utils.auth import hash_passphrase
 from src.utils.notifications import (
     OWNER_NOTIFY_NTFY_URL_ENV,

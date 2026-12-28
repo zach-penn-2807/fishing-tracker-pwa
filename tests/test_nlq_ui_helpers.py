@@ -1,4 +1,4 @@
-"""Headless unit tests for Step 10 NLQ UI state helpers in src/ui/analytics_tab.py."""
+"""Headless unit tests for NLQ state helpers in src/services/analytics_service.py."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from src.database.db import init_db, log_catch, start_session
-from src.ui.analytics_tab import (
+from src.services.analytics_service import (
     DEMO_NLQ_MAX_QUESTIONS,
     clear_nlq_state,
     get_demo_nlq_remaining,

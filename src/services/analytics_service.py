@@ -446,14 +446,12 @@ def submit_nlq_preset(
     *,
     db_path: Path | str | None,
     primary_unit: str = "lb",
-    include_figure: bool = True,
 ) -> NLQExecutionResult:
     """Run a local zero-API-call preset chip and store its spec for live unit-aware rerenders."""
     result = run_nlq_preset(
         preset_id,
         db_path=db_path,
         primary_unit=primary_unit,
-        include_figure=include_figure,
     )
     state[NLQ_ACTIVE_PAYLOAD_KEY] = {
         "source": "preset",
@@ -476,7 +474,6 @@ def submit_nlq_question(
     config: GeminiConfig | None = None,
     today_uk: str | None = None,
     use_cache: bool = True,
-    include_figure: bool = True,
     llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
     | None = None,
 ) -> NLQExecutionResult:
@@ -499,7 +496,6 @@ def submit_nlq_question(
                     question=question.strip(),
                     source="ai",
                     from_cache=True,
-                    include_figure=include_figure,
                 )
                 state[NLQ_ACTIVE_PAYLOAD_KEY] = {
                     "source": "ai",
@@ -533,7 +529,6 @@ def submit_nlq_question(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             error=limit_msg,
             error_code="demo_limit_reached",
         )
@@ -546,7 +541,6 @@ def submit_nlq_question(
         config=config,
         today_uk=today_uk,
         use_cache=use_cache,
-        include_figure=include_figure,
         llm_caller=llm_caller,
     )
 
@@ -574,7 +568,6 @@ def resolve_active_nlq_result(
     *,
     db_path: Path | str | None,
     primary_unit: str = "lb",
-    include_figure: bool = True,
 ) -> NLQExecutionResult | None:
     """Re-execute the active NLQQuerySpec live so unit switches and new catches stay fresh."""
     payload = state.get(NLQ_ACTIVE_PAYLOAD_KEY)
@@ -598,7 +591,6 @@ def resolve_active_nlq_result(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             from_cache=bool(payload.get("from_cache")),
             error=str(error) if error else None,
             error_code=str(error_code) if error_code else None,
@@ -611,5 +603,4 @@ def resolve_active_nlq_result(
         question=question,
         source=source,
         from_cache=bool(payload.get("from_cache")),
-        include_figure=include_figure,
     )

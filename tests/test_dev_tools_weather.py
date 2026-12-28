@@ -7,8 +7,7 @@ from typing import Any
 import pytest
 
 from src.database.db import get_lake_location, init_db
-from src.ui.dev_tools_page import (
-    DEV_TOOLS_SECTIONS,
+from src.services.lake_service import (
     can_run_weather_backfill,
     format_backfill_summary,
     save_lake_location_from_postcode,
@@ -29,11 +28,6 @@ class _FakeResponse:
 
     def __exit__(self, *args: object) -> None:
         return None
-
-
-def test_lakes_weather_section_registered_in_dev_tools() -> None:
-    labels = [label for label, _ in DEV_TOOLS_SECTIONS]
-    assert "Lakes & Weather" in labels
 
 
 def test_can_run_weather_backfill_disabled_in_demo_mode() -> None:

@@ -160,7 +160,6 @@ def execute_nlq_preset(
         preset_id,
         db_path=ctx.active_db_path,
         primary_unit=opts.primary_unit,
-        include_figure=False,
     )
     remaining = get_demo_nlq_remaining(
         ctx.visitor_state,
@@ -255,7 +254,6 @@ def ask_nlq_question(
         is_demo_mode=ctx.is_demo_mode,
         config=ctx.nlq_config,
         today_uk=today_uk,
-        include_figure=False,
         llm_caller=ctx.nlq_llm_caller,
     )
     if (

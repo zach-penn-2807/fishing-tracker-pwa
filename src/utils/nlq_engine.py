@@ -1,8 +1,8 @@
-"""Pure headless deterministic NLQ execution engine, local presets, and chart router.
+"""Pure headless deterministic NLQ execution engine, local presets, and JSON chart router.
 
-Zero Streamlit imports — takes a validated NLQQuerySpec (from Gemini or a local preset),
+Zero Streamlit or Plotly imports — takes a validated NLQQuerySpec (from Gemini or a local preset),
 executes deterministic DB + analytics queries against an explicit db_path, and returns
-a ready-to-render NLQExecutionResult for Step 10 and the Phase 5 UI overhaul.
+a pure JSON-serializable NLQExecutionResult.
 """
 
 from __future__ import annotations
@@ -11,8 +11,6 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
-
-import plotly.graph_objects as go
 
 from src.database.db import (
     get_all_sessions,
@@ -25,15 +23,6 @@ from src.utils.analytics import (
     AnalyticsSnapshot,
     CategoryStat,
     build_analytics_snapshot,
-)
-from src.utils.analytics_charts import (
-    CHART_THEME,
-    build_bait_rig_heatmap,
-    build_category_bar_chart,
-    build_hourly_bites_chart,
-    build_pb_progression_chart,
-    build_swim_efficiency_chart,
-    build_weight_distribution_chart,
 )
 from src.utils.formatting import (
     GRAMS_PER_OZ,
@@ -67,7 +56,7 @@ class NLQPreset:
 
 @dataclass(frozen=True)
 class NLQExecutionResult:
-    """Complete UI-agnostic NLQ response payload for Explore and Phase 5 UI."""
+    """Complete UI-agnostic, Plotly-free NLQ response payload."""
 
     question: str
     source: Literal["ai", "preset"]
@@ -78,7 +67,6 @@ class NLQExecutionResult:
     matched_catches: tuple[dict[str, Any], ...]
     total_matched: int
     effort_safe: bool
-    figure: go.Figure | None
     from_cache: bool = False
     error: str | None = None
     error_code: str | None = None
@@ -625,73 +613,6 @@ def _build_headline_stats(
     }
 
 
-def _build_recommended_figure(
-    spec: NLQQuerySpec,
-    snapshot: AnalyticsSnapshot,
-    primary_unit: str,
-) -> go.Figure | None:
-    chart = spec.recommended_chart
-    if chart == "none" or snapshot.summary.total_catches == 0:
-        return None
-    unit = normalize_weight_unit(primary_unit)
-
-    if chart == "pb_progression":
-        return build_pb_progression_chart(snapshot.pb_progression, primary_unit=unit)
-    if chart == "hourly_bites":
-        return build_hourly_bites_chart(snapshot.hourly_bites_uk)
-    if chart == "weight_distribution":
-        return build_weight_distribution_chart(snapshot.weight_grams_list, primary_unit=unit)
-    if chart == "swim_efficiency":
-        ranked = _rank_category_stats(snapshot.swim_efficiency, spec.sort_metric)
-        return build_swim_efficiency_chart(ranked, primary_unit=unit)
-    if chart == "rod_breakdown":
-        return build_category_bar_chart(
-            snapshot.rod_breakdown,
-            title="Rod Distribution",
-            primary_unit=unit,
-            horizontal=False,
-            color=CHART_THEME["secondary"],
-        )
-    if chart == "bait_leaderboard":
-        ranked = _rank_category_stats(snapshot.bait_leaderboard, spec.sort_metric)
-        return build_category_bar_chart(ranked, title="Top Baits", primary_unit=unit)
-    if chart == "rig_leaderboard":
-        ranked = _rank_category_stats(snapshot.rig_leaderboard, spec.sort_metric)
-        return build_category_bar_chart(
-            ranked,
-            title="Top Rigs",
-            primary_unit=unit,
-            color=CHART_THEME["secondary"],
-        )
-    if chart == "bait_rig_heatmap":
-        return build_bait_rig_heatmap(snapshot.bait_rig_matrix, primary_unit=unit)
-    if chart == "pressure_trend":
-        return build_category_bar_chart(
-            snapshot.pressure_trend_breakdown,
-            title="Barometric Pressure Trend",
-            primary_unit=unit,
-            horizontal=False,
-            color=CHART_THEME["accent"],
-        )
-    if chart == "wind_direction":
-        return build_category_bar_chart(
-            snapshot.wind_direction_breakdown,
-            title="Wind Direction",
-            primary_unit=unit,
-            horizontal=False,
-            color=CHART_THEME["secondary"],
-        )
-    if chart == "moon_phase":
-        return build_category_bar_chart(
-            snapshot.moon_phase_breakdown,
-            title="Moon Phase Breakdown",
-            primary_unit=unit,
-            horizontal=False,
-            color=CHART_THEME["primary"],
-        )
-    return None
-
-
 def execute_nlq_spec(
     spec: NLQQuerySpec,
     *,
@@ -700,7 +621,6 @@ def execute_nlq_spec(
     question: str = "",
     source: Literal["ai", "preset"] = "ai",
     from_cache: bool = False,
-    include_figure: bool = True,
 ) -> NLQExecutionResult:
     """Execute a validated NLQQuerySpec deterministically against an explicit db_path."""
     if not spec.is_supported:
@@ -715,7 +635,6 @@ def execute_nlq_spec(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             from_cache=from_cache,
         )
 
@@ -775,11 +694,6 @@ def execute_nlq_spec(
         effort_safe=effort_safe,
         primary_unit=primary_unit,
     )
-    figure = (
-        _build_recommended_figure(spec, snapshot, primary_unit=primary_unit)
-        if include_figure
-        else None
-    )
     chart_kind, chart_data = _build_chart_payload(spec, snapshot)
     headline_stats = _build_headline_stats(
         spec,
@@ -799,7 +713,6 @@ def execute_nlq_spec(
         matched_catches=tuple(display_catches),
         total_matched=len(matched),
         effort_safe=effort_safe,
-        figure=figure,
         from_cache=from_cache,
         chart_kind=chart_kind,
         chart_data=chart_data,
@@ -812,7 +725,6 @@ def run_nlq_preset(
     *,
     db_path: Path | str | None,
     primary_unit: str = "lb",
-    include_figure: bool = True,
 ) -> NLQExecutionResult:
     """Execute one of the 5 local zero-API-call preset chips."""
     preset = _PRESETS_BY_ID.get(preset_id)
@@ -825,7 +737,6 @@ def run_nlq_preset(
         question=preset.label,
         source="preset",
         from_cache=False,
-        include_figure=include_figure,
     )
 
 
@@ -838,7 +749,6 @@ def ask_logbook(
     config: GeminiConfig | None = None,
     today_uk: str | None = None,
     use_cache: bool = True,
-    include_figure: bool = True,
     llm_caller: Callable[[GeminiConfig, str, str, float], NLQQuerySpec | dict[str, Any] | str]
     | None = None,
 ) -> NLQExecutionResult:
@@ -856,7 +766,6 @@ def ask_logbook(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             from_cache=False,
             error=empty_msg,
             error_code="empty_question",
@@ -877,7 +786,6 @@ def ask_logbook(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             from_cache=False,
             error=not_configured_msg,
             error_code="not_configured",
@@ -914,7 +822,6 @@ def ask_logbook(
             matched_catches=(),
             total_matched=0,
             effort_safe=False,
-            figure=None,
             from_cache=translation.from_cache,
             error=translation.error,
             error_code=translation.error_code,
@@ -927,5 +834,4 @@ def ask_logbook(
         question=cleaned_q,
         source="ai",
         from_cache=translation.from_cache,
-        include_figure=include_figure,
     )

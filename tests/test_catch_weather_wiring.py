@@ -13,7 +13,7 @@ from src.database.db import (
     update_catch,
     upsert_lake_location,
 )
-from src.ui.log_tab import (
+from src.services.catch_service import (
     format_weather_caption,
     resolve_environment_for_catch_edit,
     resolve_environment_for_new_catch,

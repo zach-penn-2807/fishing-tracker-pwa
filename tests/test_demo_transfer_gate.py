@@ -9,7 +9,7 @@ from pathlib import Path
 from src.database.demo_sandbox import provision_demo_sandbox
 from src.database.env import build_backup_filename
 from src.database.transfer_db import export_v2_bundle_json
-from src.ui.transfer_page import (
+from src.services.transfer_service import (
     build_export_source,
     build_pre_import_backup_payload,
     can_execute_import,

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from src.database.db import init_db, start_session, upsert_lake_location
-from src.ui.conditions_tab import (
+from src.services.lake_service import (
     build_conditions_lake_options,
     format_lunar_time_utc,
     format_slider_day_label,

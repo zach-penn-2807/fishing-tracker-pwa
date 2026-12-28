@@ -9,7 +9,6 @@ from typing import Any
 
 import pytest
 
-import app
 from src.database.db import (
     get_catch_by_id,
     init_db,
@@ -18,8 +17,6 @@ from src.database.db import (
 )
 from src.database.demo_sandbox import DEMO_DB_PATH_STATE_KEY, provision_demo_sandbox
 from src.services import (
-    analytics_service,
-    app_service,
     lake_service,
     transfer_service,
 )
@@ -38,14 +35,6 @@ from src.services.app_service import (
     handle_owner_lock,
     handle_owner_unlock_submit,
 )
-from src.ui import (
-    analytics_tab,
-    conditions_tab,
-    dev_tools_page,
-    offline_bridge,
-    transfer_page,
-)
-from src.ui.auth_cookie import PENDING_COOKIE_ACTION_KEY
 from src.utils import nlq, weather
 from src.utils.auth import hash_passphrase, verify_owner_token
 from src.utils.formatting import PRIMARY_UNIT_STATE_KEY
@@ -80,59 +69,27 @@ def _iter_imported_modules(py_file: Path) -> set[str]:
     return imported
 
 
-def test_phase5_layer_boundaries_and_shim_parity() -> None:
-    """Assert zero streamlit/src.ui imports in src/services/*, zero cross-tab imports, and shim parity."""
-    for py_file in sorted((REPO_ROOT / "src" / "services").glob("*.py")):
+def test_repo_wide_zero_legacy_streamlit_plotly_and_ui_retirement() -> None:
+    """Assert zero streamlit/plotly/src.ui imports anywhere in src/ and legacy files are deleted."""
+    for legacy_path in (
+        REPO_ROOT / "app.py",
+        REPO_ROOT / "src" / "ui",
+        REPO_ROOT / "static",
+        REPO_ROOT / ".streamlit",
+        REPO_ROOT / "src" / "utils" / "analytics_charts.py",
+        REPO_ROOT / "scripts" / "generate_placeholder_icons.py",
+    ):
+        assert not legacy_path.exists(), f"Legacy path must be removed: {legacy_path}"
+
+    for py_file in sorted((REPO_ROOT / "src").rglob("*.py")):
         modules = _iter_imported_modules(py_file)
         forbidden = [
             mod
             for mod in modules
-            if mod == "streamlit"
-            or mod.startswith("streamlit.")
-            or mod == "src.ui"
-            or mod.startswith("src.ui.")
+            if mod in {"streamlit", "plotly", "src.ui"}
+            or mod.startswith(("streamlit.", "plotly.", "src.ui."))
         ]
-        assert forbidden == [], f"{py_file.name} has forbidden UI/Streamlit imports: {forbidden}"
-
-    # analytics_service must stay Plotly-free so Phase 9 FastAPI skips Plotly cleanly
-    analytics_svc_imports = _iter_imported_modules(
-        REPO_ROOT / "src" / "services" / "analytics_service.py"
-    )
-    assert not any(
-        mod == "plotly" or mod.startswith("plotly.") for mod in analytics_svc_imports
-    )
-
-    # Eliminated cross-UI imports
-    conditions_imports = _iter_imported_modules(REPO_ROOT / "src" / "ui" / "conditions_tab.py")
-    assert not any(
-        mod == "src.ui.dev_tools_page" or mod.startswith("src.ui.dev_tools_page.")
-        for mod in conditions_imports
-    )
-    dev_tools_imports = _iter_imported_modules(REPO_ROOT / "src" / "ui" / "dev_tools_page.py")
-    assert not any(
-        mod == "src.ui.analytics_tab" or mod.startswith("src.ui.analytics_tab.")
-        for mod in dev_tools_imports
-    )
-
-    # Re-export identity parity across thin UI shims
-    assert conditions_tab.build_conditions_lake_options is lake_service.build_conditions_lake_options
-    assert conditions_tab.load_lake_conditions_report is lake_service.load_lake_conditions_report
-    assert dev_tools_page.save_lake_location_manual is lake_service.save_lake_location_manual
-    assert dev_tools_page.can_run_weather_backfill is lake_service.can_run_weather_backfill
-
-    assert transfer_page.apply_anomaly_edits is transfer_service.apply_anomaly_edits
-    assert transfer_page.can_execute_import is transfer_service.can_execute_import
-    assert transfer_page._fetch_export_filter_options is transfer_service.fetch_export_filter_options
-
-    assert analytics_tab.load_analytics_snapshot is analytics_service.load_analytics_snapshot
-    assert analytics_tab.submit_nlq_question is analytics_service.submit_nlq_question
-    assert analytics_tab.build_comparison_summary is analytics_service.build_comparison_summary
-
-    assert app.AppModeContext is app_service.AppModeContext
-    assert app.resolve_app_mode is app_service.resolve_app_mode
-    assert dev_tools_page.clear_environment_transient_state is app_service.clear_environment_transient_state
-    assert dev_tools_page.format_storage_status is app_service.format_storage_status
-    assert offline_bridge.OFFLINE_BRIDGE_TRANSIENT_KEYS is app_service.OFFLINE_BRIDGE_TRANSIENT_KEYS
+        assert forbidden == [], f"{py_file} has forbidden legacy imports: {forbidden}"
 
 
 def test_clear_environment_transient_state_clears_inline_edit_keys_and_flushes_caches() -> None:
@@ -261,7 +218,6 @@ def test_app_service_owner_unlock_and_lock_are_callback_decoupled_and_flush_cach
     assert unlock_res.token is not None
     assert verify_owner_token(unlock_res.token, stored_hash, now=now + timedelta(seconds=10))
     assert cookie_events == [("set", unlock_res.token)]
-    assert PENDING_COOKIE_ACTION_KEY not in state
     assert DEMO_DB_PATH_STATE_KEY not in state
     assert not demo_db.exists()
     assert "editing_catch_99" not in state
@@ -279,7 +235,6 @@ def test_app_service_owner_unlock_and_lock_are_callback_decoupled_and_flush_cach
     assert state[OWNER_UNLOCKED_STATE_KEY] is False
     assert state[TEST_MODE_STATE_KEY] is False
     assert "log_edit_sess_7" not in state
-    assert PENDING_COOKIE_ACTION_KEY not in state
     assert weather._CATCH_WEATHER_CACHE == {}
     assert cookie_events[-1] == ("clear", None)
 
@@ -357,8 +312,8 @@ def test_build_comparison_summary_swim_moon_lake_scope_and_validation(tmp_path: 
         build_comparison_summary("moon", "Full Moon", "", db_path=db_path)
 
 
-def test_analytics_service_nlq_helpers_support_include_figure_false(tmp_path: Path) -> None:
-    """Verify submit_nlq_preset/question and resolve_active_nlq_result skip Plotly when include_figure=False."""
+def test_analytics_service_nlq_helpers_emit_structured_json(tmp_path: Path) -> None:
+    """Verify submit_nlq_preset/question and resolve_active_nlq_result emit pure JSON payloads."""
     clear_nlq_cache()
     db_path = tmp_path / "nlq_no_fig.db"
     init_db(db_path, force=True)
@@ -375,9 +330,7 @@ def test_analytics_service_nlq_helpers_support_include_figure_false(tmp_path: Pa
         "best_moon_phases",
         db_path=db_path,
         primary_unit="lb",
-        include_figure=False,
     )
-    assert preset_res.figure is None
     assert preset_res.chart_kind == "moon_phase"
     assert preset_res.chart_data is not None
     assert preset_res.headline_stats is not None
@@ -386,10 +339,8 @@ def test_analytics_service_nlq_helpers_support_include_figure_false(tmp_path: Pa
         state,
         db_path=db_path,
         primary_unit="kg",
-        include_figure=False,
     )
     assert refreshed is not None
-    assert refreshed.figure is None
     assert refreshed.total_matched == 1
 
     cfg = GeminiConfig(api_key="fake-key")
@@ -407,10 +358,8 @@ def test_analytics_service_nlq_helpers_support_include_figure_false(tmp_path: Pa
         db_path=db_path,
         is_demo_mode=True,
         config=cfg,
-        include_figure=False,
         llm_caller=fake_caller,
     )
-    assert ai_res.figure is None
     assert ai_res.error is None
     assert ai_res.headline_stats is not None
     assert state[DEMO_NLQ_USED_COUNT_KEY] == 1

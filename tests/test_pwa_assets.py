@@ -7,7 +7,7 @@ import struct
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-STATIC_DIR = REPO_ROOT / "static"
+FRONTEND_PUBLIC_DIR = REPO_ROOT / "frontend" / "public"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
@@ -20,15 +20,25 @@ def _read_png_dimensions(path: Path) -> tuple[int, int]:
 
 
 def test_required_pwa_png_icons_exist_with_exact_dimensions() -> None:
-    for expected_size in (180, 192, 512):
-        icon_path = STATIC_DIR / f"icon-{expected_size}.png"
+    expected_icons = {
+        "apple-touch-icon.png": (180, 180),
+        "icons/icon-192.png": (192, 192),
+        "icons/icon-512.png": (512, 512),
+        "icons/icon-maskable-512.png": (512, 512),
+    }
+    for rel_path, expected_dims in expected_icons.items():
+        icon_path = FRONTEND_PUBLIC_DIR / rel_path
         assert icon_path.is_file(), f"Missing {icon_path}"
-        assert _read_png_dimensions(icon_path) == (expected_size, expected_size)
+        assert _read_png_dimensions(icon_path) == expected_dims
 
 
 def test_manifest_references_valid_png_icons_only() -> None:
-    manifest_path = STATIC_DIR / "manifest.json"
+    manifest_path = FRONTEND_PUBLIC_DIR / "manifest.webmanifest"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    assert manifest.get("short_name") == "Carp Radar"
+    assert manifest.get("theme_color") == "#030A07"
+    assert manifest.get("background_color") == "#050F0B"
 
     icons = manifest.get("icons", [])
     assert len(icons) >= 2
@@ -36,13 +46,13 @@ def test_manifest_references_valid_png_icons_only() -> None:
     declared_sizes: set[str] = set()
     for icon in icons:
         src = icon["src"]
-        assert src.startswith("/app/static/")
+        assert src.startswith("/icons/")
         assert src.endswith(".png")
         assert "icon.svg" not in src
         assert icon["type"] == "image/png"
 
-        filename = src.removeprefix("/app/static/")
-        icon_file = STATIC_DIR / filename
+        rel_filename = src.lstrip("/")
+        icon_file = FRONTEND_PUBLIC_DIR / rel_filename
         assert icon_file.is_file(), f"Manifest icon missing on disk: {icon_file}"
 
         width, height = _read_png_dimensions(icon_file)
