@@ -209,6 +209,27 @@ describe("AppShell & OwnerLockScreen", () => {
       if (url.includes("/api/bootstrap")) {
         return jsonResponse(makeBootstrap());
       }
+      if (url.includes("/api/dev-tools/status")) {
+        return jsonResponse({
+          public_demo_enabled: false,
+          is_demo_mode: false,
+          is_test_mode: false,
+          environment_label: "Live",
+          storage_status: "Local SQLite (Live)",
+          media_status: "Local Disk Media",
+          nlq_status: "AI Explore Ready",
+          session_count: 1,
+          catch_count: 2,
+          is_empty: false,
+          missing_weather_count: 0,
+          capabilities: {
+            can_switch_environment: true,
+            can_mutate_sandbox: false,
+            can_run_weather_backfill: true,
+            can_import: true,
+          },
+        });
+      }
       if (url.includes("/api/conditions/lakes")) {
         return jsonResponse({
           lakes: [
@@ -449,5 +470,50 @@ describe("AppShell & OwnerLockScreen", () => {
     await user.click(screen.getByRole("button", { name: "Explore" }));
     expect(await screen.findByTestId("explore-tab")).toBeInTheDocument();
     expect(await screen.findByTestId("ask-panel")).toBeInTheDocument();
+  });
+
+  it("switches to live MoreTab view from bottom navigation", async () => {
+    const user = userEvent.setup();
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(makeBootstrap());
+      }
+      if (url.includes("/api/conditions/lakes")) {
+        return jsonResponse({
+          lakes: [{ lake: "Dovecote", configured: true, latitude: 52.04, longitude: -0.76 }],
+        });
+      }
+      if (url.includes("/api/dev-tools/status")) {
+        return jsonResponse({
+          public_demo_enabled: false,
+          is_demo_mode: false,
+          is_test_mode: false,
+          environment_label: "Live",
+          storage_status: "Local SQLite (Live)",
+          media_status: "Local Disk Media",
+          nlq_status: "AI Explore Ready",
+          session_count: 1,
+          catch_count: 2,
+          is_empty: false,
+          missing_weather_count: 0,
+          capabilities: {
+            can_switch_environment: true,
+            can_mutate_sandbox: false,
+            can_run_weather_backfill: true,
+            can_import: true,
+          },
+        });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(<App />);
+    await screen.findByRole("navigation", { name: "Primary" });
+
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(await screen.findByTestId("more-tab")).toBeInTheDocument();
+    expect(await screen.findByTestId("weather-backfill-panel")).toBeInTheDocument();
   });
 });

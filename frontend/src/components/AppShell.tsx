@@ -1,9 +1,10 @@
-import { APP_TABS, useApp, type AppTabId } from "../context/AppContext";
+import { APP_TABS, useApp } from "../context/AppContext";
 import { ConditionsTab } from "../tabs/ConditionsTab";
 import { ExploreTab } from "../tabs/ExploreTab";
 import { LogTab } from "../tabs/LogTab";
+import { MoreTab } from "../tabs/MoreTab";
 import { SessionsTab } from "../tabs/SessionsTab";
-import { formatDuration, formatWeight } from "../utils/formatting";
+import { formatDuration } from "../utils/formatting";
 import { OfflineQueueSheet } from "./OfflineQueueSheet";
 import {
   PixelIcon,
@@ -40,37 +41,6 @@ function formatHeaderWeather(
   return parts.length > 0 ? parts.join(" • ") : null;
 }
 
-const TAB_PHASE_ROADMAP: Record<
-  AppTabId,
-  { readonly heading: string; readonly summary: string; readonly phaseNote: string }
-> = {
-  log: {
-    heading: "Bankside Catch Logger",
-    summary: "Quick-entry carp species, rod, weight pad, swim moves, and offline sync queue.",
-    phaseNote: "Scheduled for Phase 15",
-  },
-  sessions: {
-    heading: "Session Logbook",
-    summary: "Paginated session history, swim timeline ledger, inline edits, and full-screen photo lightbox.",
-    phaseNote: "Scheduled for Phase 16",
-  },
-  explore: {
-    heading: "Explore & Analytics",
-    summary: "Ask Your Logbook (NLQ), Effort KPIs, Emerald Sonar charts, Compare A vs. B, Compound Filter, and PB Gallery.",
-    phaseNote: "Scheduled for Phases 17–18",
-  },
-  conditions: {
-    heading: "Conditions & Spawning Radar",
-    summary: "-7 to +7 day UK weather, barometric pressure trend, spawning score, and offline lunar astronomy.",
-    phaseNote: "Scheduled for Phase 16",
-  },
-  more: {
-    heading: "Lakes, Backup & Dev Tools",
-    summary: "Lake coordinates, weather backfill, environment switcher, v2.1 JSON transfer wizard, and Owner Access.",
-    phaseNote: "Scheduled for Phase 19",
-  },
-};
-
 export function AppShell() {
   const {
     bootstrap,
@@ -103,9 +73,6 @@ export function AppShell() {
           headerWeather.windSpeedMph,
         )
       : null;
-
-  const activeSession = bootstrap.active_session;
-  const tabPlaceholder = TAB_PHASE_ROADMAP[activeTab];
 
   return (
     <div className="min-h-dvh w-full bg-surface text-on-surface flex justify-center">
@@ -289,78 +256,7 @@ export function AppShell() {
           ) : activeTab === "conditions" ? (
             <ConditionsTab />
           ) : (
-            <>
-              <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-lg flex flex-col gap-gutter-md">
-                <div className="flex items-center justify-between gap-gutter-sm">
-                  <div className="flex items-center gap-gutter-sm">
-                    <PixelIcon name={currentTabMeta.icon} size={24} />
-                    <h2 className="font-headline text-headline-md text-on-surface">
-                      {tabPlaceholder.heading}
-                    </h2>
-                  </div>
-                  <span className="px-gutter-sm py-gutter-xs rounded-sm bg-surface-container border border-outline-variant font-label text-label-sm text-secondary shrink-0">
-                    {tabPlaceholder.phaseNote}
-                  </span>
-                </div>
-
-                <p className="font-body text-body-md text-on-surface-variant">
-                  {tabPlaceholder.summary}
-                </p>
-
-                <div className="grid grid-cols-2 gap-gutter-sm pt-gutter-xs border-t border-outline-variant">
-                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                      Environment
-                    </span>
-                    <span className="font-mono text-mono-lg text-primary tabular-nums">
-                      {bootstrap.environment_label}
-                    </span>
-                  </div>
-                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                      Known Lakes
-                    </span>
-                    <span className="font-mono text-mono-lg text-secondary tabular-nums">
-                      {bootstrap.tackle.lakes.length}
-                    </span>
-                  </div>
-                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                      Active Session
-                    </span>
-                    <span className="font-body text-body-md text-on-surface truncate">
-                      {activeSession ? activeSession.lake_name : "Idle"}
-                    </span>
-                  </div>
-                  <div className="rounded bg-surface-container border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-on-surface-variant uppercase">
-                      Unit Preview
-                    </span>
-                    <span
-                      data-testid="unit-preview"
-                      className="font-mono text-mono-md text-on-surface tabular-nums"
-                    >
-                      {formatWeight(14175, weightUnit, false)}
-                    </span>
-                  </div>
-                </div>
-              </section>
-
-              <section className="rounded-lg bg-surface-container-low border border-outline-variant p-gutter-md flex flex-col gap-gutter-xs">
-                <h2 className="font-headline text-title-md text-on-surface">
-                  Hydrated Telemetry &amp; Storage
-                </h2>
-                <p className="font-body text-label-sm text-on-surface-variant">
-                  Storage: <span className="text-on-surface">{bootstrap.status.storage}</span>
-                </p>
-                <p className="font-body text-label-sm text-on-surface-variant">
-                  Media: <span className="text-on-surface">{bootstrap.status.media}</span>
-                </p>
-                <p className="font-body text-label-sm text-on-surface-variant">
-                  AI Explore: <span className="text-on-surface">{bootstrap.status.nlq}</span>
-                </p>
-              </section>
-            </>
+            <MoreTab />
           )}
         </main>
 
