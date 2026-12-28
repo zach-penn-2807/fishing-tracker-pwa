@@ -16,6 +16,16 @@ export type LakeLocationDTO = components["schemas"]["LakeLocationDTO"];
 export type LakeLocationPostcodeRequest = components["schemas"]["LakeLocationPostcodeRequest"];
 export type LakeLocationManualRequest = components["schemas"]["LakeLocationManualRequest"];
 export type AnalyticsSnapshotDTO = components["schemas"]["AnalyticsSnapshotDTO"];
+export type EffortSummaryDTO = components["schemas"]["EffortSummaryDTO"];
+export type CategoryStatDTO = components["schemas"]["CategoryStatDTO"];
+export type PBPointDTO = components["schemas"]["PBPointDTO"];
+export type HourlyBiteBucketDTO = components["schemas"]["HourlyBiteBucketDTO"];
+export type BaitRigCellDTO = components["schemas"]["BaitRigCellDTO"];
+export type NLQPresetDTO = components["schemas"]["NLQPresetDTO"];
+export type NLQPresetsResponseDTO = components["schemas"]["NLQPresetsResponseDTO"];
+export type NLQPresetRunRequest = components["schemas"]["NLQPresetRunRequest"];
+export type NLQAskRequest = components["schemas"]["NLQAskRequest"];
+export type NLQResponseDTO = components["schemas"]["NLQResponseDTO"];
 
 export type SwimStintDTO = components["schemas"]["SwimStintDTO"];
 export type CatchDTO = components["schemas"]["CatchDTO"];

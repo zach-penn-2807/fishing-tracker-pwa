@@ -9,6 +9,7 @@
 
 import type {
   ActiveSessionSummary,
+  AnalyticsSnapshotDTO,
   BootstrapResponse,
   CarpType,
   ConditionsLakeOption,
@@ -25,6 +26,13 @@ export const OFFLINE_CONTEXT_STORAGE_KEY = "dad_fishing_offline_context_v1";
 export const OFFLINE_META_STORAGE_KEY = "dad_fishing_offline_meta_v1";
 export const CACHED_SESSIONS_STORAGE_KEY = "carp_radar_cached_sessions_v1";
 export const CACHED_CONDITIONS_LAKES_STORAGE_KEY = "carp_radar_cached_conditions_lakes_v1";
+export const CACHED_ANALYTICS_STORAGE_KEY = "carp_radar_cached_analytics_v1";
+
+export interface CachedAnalyticsPayload {
+  readonly snapshot: AnalyticsSnapshotDTO;
+  readonly lakeScope: string | null;
+  readonly savedAt: string;
+}
 
 export interface CachedSessionsPayload {
   readonly items: readonly SessionSummaryDTO[];
@@ -268,12 +276,46 @@ export function saveCachedConditionsLakes(lakes: readonly ConditionsLakeOption[]
   safeSetItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY, JSON.stringify(lakes));
 }
 
+export function loadCachedAnalyticsSnapshot(): CachedAnalyticsPayload | null {
+  const raw = safeGetItem(CACHED_ANALYTICS_STORAGE_KEY);
+  if (!raw) {
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") {
+      return null;
+    }
+    const obj = parsed as Record<string, unknown>;
+    const snapshot = obj.snapshot;
+    if (!snapshot || typeof snapshot !== "object") {
+      return null;
+    }
+    const snapObj = snapshot as Record<string, unknown>;
+    if (!snapObj.summary || typeof snapObj.summary !== "object") {
+      return null;
+    }
+    return {
+      snapshot: snapshot as AnalyticsSnapshotDTO,
+      lakeScope: typeof obj.lakeScope === "string" ? obj.lakeScope : null,
+      savedAt: typeof obj.savedAt === "string" ? obj.savedAt : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedAnalyticsSnapshot(payload: CachedAnalyticsPayload): void {
+  safeSetItem(CACHED_ANALYTICS_STORAGE_KEY, JSON.stringify(payload));
+}
+
 /** Clear all cached offline snapshots & read-only lists (e.g. when locking Private Live Mode). */
 export function clearOfflineContextCache(): void {
   safeRemoveItem(OFFLINE_CONTEXT_STORAGE_KEY);
   safeRemoveItem(OFFLINE_META_STORAGE_KEY);
   safeRemoveItem(CACHED_SESSIONS_STORAGE_KEY);
   safeRemoveItem(CACHED_CONDITIONS_LAKES_STORAGE_KEY);
+  safeRemoveItem(CACHED_ANALYTICS_STORAGE_KEY);
 }
 
 /** Sort offline events chronologically matching src/utils/offline_sync.py priority rules. */

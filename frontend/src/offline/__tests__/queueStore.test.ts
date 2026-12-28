@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { OfflineSyncResponseDTO } from "../../api/client";
 import {
+  CACHED_ANALYTICS_STORAGE_KEY,
   CACHED_CONDITIONS_LAKES_STORAGE_KEY,
   CACHED_SESSIONS_STORAGE_KEY,
   OFFLINE_CONTEXT_STORAGE_KEY,
@@ -14,11 +15,13 @@ import {
   deriveEffectiveOfflineSession,
   deriveQueuedCatchesForActiveSession,
   formatSyncToastMessage,
+  loadCachedAnalyticsSnapshot,
   loadCachedConditionsLakes,
   loadCachedSessions,
   loadOfflineContext,
   loadOfflineQueue,
   removeClearableEvents,
+  saveCachedAnalyticsSnapshot,
   saveCachedConditionsLakes,
   saveCachedSessions,
   saveOfflineContext,
@@ -251,5 +254,48 @@ describe("queueStore", () => {
     clearOfflineContextCache();
     expect(loadCachedSessions()).toBeNull();
     expect(loadCachedConditionsLakes()).toBeNull();
+  });
+
+  it("caches read-only analytics snapshots and wipes them on lock", () => {
+    saveCachedAnalyticsSnapshot({
+      lakeScope: "Dovecote",
+      savedAt: "2026-12-28T13:00:00Z",
+      snapshot: {
+        lake_scope: "Dovecote",
+        summary: {
+          total_catches: 5,
+          mirror_count: 3,
+          common_count: 2,
+          personal_best_grams: 17463,
+          average_weight_grams: 12000,
+          total_sessions: 3,
+          closed_sessions: 2,
+          open_sessions_excluded: 1,
+          blank_sessions: 0,
+          blank_rate_pct: 0,
+          total_hours_fished: 48,
+          closed_session_catches: 4,
+          hours_per_fish: 12,
+        },
+        pb_progression: [],
+        hourly_bites_uk: [],
+        weight_grams_list: [17463, 12000],
+        swim_efficiency: [],
+        rod_breakdown: [],
+        bait_leaderboard: [],
+        rig_leaderboard: [],
+        bait_rig_matrix: [],
+        pressure_trend_breakdown: [],
+        wind_direction_breakdown: [],
+        moon_phase_breakdown: [],
+      },
+    });
+
+    expect(window.localStorage.getItem(CACHED_ANALYTICS_STORAGE_KEY)).toContain("17463");
+    expect(loadCachedAnalyticsSnapshot()?.lakeScope).toBe("Dovecote");
+    expect(loadCachedAnalyticsSnapshot()?.snapshot.summary.personal_best_grams).toBe(17463);
+
+    clearOfflineContextCache();
+    expect(loadCachedAnalyticsSnapshot()).toBeNull();
   });
 });
