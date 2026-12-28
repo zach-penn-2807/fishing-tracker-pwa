@@ -1,4 +1,9 @@
 import createClient, { type Middleware } from "openapi-fetch";
+import {
+  buildExportQueryParams,
+  extractDownloadFilename,
+  type ExportFilterValues,
+} from "../tabs/more/moreUtils";
 import type { components, paths } from "./schema";
 
 export type BootstrapResponse = components["schemas"]["BootstrapResponseDTO"];
@@ -59,6 +64,28 @@ export type OfflineContextResponseDTO = components["schemas"]["OfflineContextRes
 export type OfflineSyncResponseDTO = components["schemas"]["OfflineSyncResponseDTO"];
 export type OfflineSyncedEventDTO = components["schemas"]["OfflineSyncedEventDTO"];
 export type OfflineFailedEventDTO = components["schemas"]["OfflineFailedEventDTO"];
+export type DevToolsCapabilitiesDTO = components["schemas"]["DevToolsCapabilitiesDTO"];
+export type DevToolsStatusDTO = components["schemas"]["DevToolsStatusDTO"];
+export type EnvironmentSwitchRequest = components["schemas"]["EnvironmentSwitchRequest"];
+export type EnvironmentSwitchResponseDTO =
+  components["schemas"]["EnvironmentSwitchResponseDTO"];
+export type SandboxActionResponseDTO = components["schemas"]["SandboxActionResponseDTO"];
+export type BackfillReportDTO = components["schemas"]["BackfillReportDTO"];
+export type AnomalyFlagDTO = components["schemas"]["AnomalyFlagDTO"];
+export type AnomalyEditDTO = components["schemas"]["AnomalyEditDTO"];
+export type FlaggedCatchMatchDTO = components["schemas"]["FlaggedCatchMatchDTO"];
+export type TransferPreviewRequest = components["schemas"]["TransferPreviewRequest"];
+export type TransferPreviewResponseDTO = components["schemas"]["TransferPreviewResponseDTO"];
+export type TransferApplyAnomaliesRequest =
+  components["schemas"]["TransferApplyAnomaliesRequest"];
+export type TransferApplyAnomaliesResponseDTO =
+  components["schemas"]["TransferApplyAnomaliesResponseDTO"];
+export type TransferImportRequest = components["schemas"]["TransferImportRequest"];
+export type ImportReportDTO = components["schemas"]["ImportReportDTO"];
+export type LakeLocationDeleteResponseDTO =
+  components["schemas"]["LakeLocationDeleteResponseDTO"];
+export type EnvMode = EnvironmentSwitchRequest["mode"];
+export type ImportMode = TransferPreviewResponseDTO["mode"];
 
 export class ApiError extends Error {
   readonly status: number;
@@ -196,4 +223,45 @@ export async function uploadCatchPhotoFile(file: File): Promise<PhotoUploadRespo
     throw toApiError(response, payload);
   }
   return payload as PhotoUploadResponseDTO;
+}
+
+/**
+ * Download a v2.1 JSON backup or pre-import safety snapshot via fetch so standalone iOS PWAs
+ * never navigate away on error responses and preserve the server Content-Disposition filename.
+ */
+export async function downloadTransferExport(
+  filters: ExportFilterValues = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const params = buildExportQueryParams(filters);
+  const query = params.toString();
+  const path = query ? `/api/transfer/export?${query}` : "/api/transfer/export";
+  const targetUrl = resolvedBaseUrl ? `${resolvedBaseUrl}${path}` : path;
+
+  const response = await globalThis.fetch(targetUrl, {
+    method: "GET",
+    credentials: "same-origin",
+  });
+
+  if (response.status === 401) {
+    for (const listener of unauthorizedListeners) {
+      listener();
+    }
+  }
+
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    throw toApiError(response, payload);
+  }
+
+  const filename = extractDownloadFilename(
+    response.headers.get("content-disposition"),
+    "carp_radar_backup.json",
+  );
+  const blob = await response.blob();
+  return { blob, filename };
 }
