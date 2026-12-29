@@ -1,6 +1,6 @@
 """Pure headless app-mode routing, environment status, owner auth, and cache-safe reset service.
 
-Zero Streamlit or src.ui imports — shared by the Streamlit compatibility UI and future FastAPI routers.
+Framework-free domain orchestration powering the Carp Radar FastAPI backend.
 """
 
 from __future__ import annotations

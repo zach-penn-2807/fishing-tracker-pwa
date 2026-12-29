@@ -1,6 +1,6 @@
 """Pure headless Explore analytics, Compare A vs B, and NLQ state orchestration service.
 
-Zero Streamlit, Plotly, or src.ui imports — shared by the Streamlit compatibility UI and future FastAPI routers.
+Framework-free domain orchestration powering the Carp Radar FastAPI backend.
 """
 
 from __future__ import annotations

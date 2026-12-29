@@ -3685,9 +3685,9 @@
     }
   },
   "info": {
-    "description": "Stateless HTTP JSON API for Dad Fishing PWA.",
-    "title": "Dad Fishing PWA API",
-    "version": "2.12.0"
+    "description": "Stateless HTTP JSON API for Carp Radar (Dad Fishing PWA).",
+    "title": "Carp Radar (Dad Fishing PWA) API",
+    "version": "3.0.0"
   },
   "openapi": "3.1.0",
   "paths": {

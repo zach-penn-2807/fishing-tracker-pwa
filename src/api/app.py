@@ -219,9 +219,9 @@ def create_app(
     """Create and configure the Dad Fishing PWA FastAPI application."""
     docs_enabled = _resolve_docs_enabled(enable_docs, auth_config_loader)
     api = FastAPI(
-        title="Dad Fishing PWA API",
-        version="2.12.0",
-        description="Stateless HTTP JSON API for Dad Fishing PWA.",
+        title="Carp Radar (Dad Fishing PWA) API",
+        version="3.0.0",
+        description="Stateless HTTP JSON API for Carp Radar (Dad Fishing PWA).",
         docs_url="/docs" if docs_enabled else None,
         redoc_url="/redoc" if docs_enabled else None,
         openapi_url="/openapi.json" if docs_enabled else None,
