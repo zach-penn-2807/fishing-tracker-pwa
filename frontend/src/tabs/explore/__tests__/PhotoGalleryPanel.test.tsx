@@ -5,7 +5,7 @@ import type { BootstrapResponse, CatchDTO } from "../../../api/client";
 import { AppProvider } from "../../../context/AppContext";
 import { PhotoGalleryPanel } from "../PhotoGalleryPanel";
 
-function makeBootstrap(): BootstrapResponse {
+function makeBootstrap(overrides: Partial<BootstrapResponse> = {}): BootstrapResponse {
   return {
     public_demo_enabled: false,
     require_owner_auth: false,
@@ -27,6 +27,7 @@ function makeBootstrap(): BootstrapResponse {
       rigs: [],
     },
     demo_nlq_remaining: null,
+    ...overrides,
   };
 }
 
@@ -181,6 +182,9 @@ describe("PhotoGalleryPanel", () => {
     expect(await screen.findByTestId("gallery-empty-state")).toHaveTextContent(
       "No Catch Photos Yet",
     );
+    expect(screen.getByTestId("gallery-empty-state")).toHaveTextContent(
+      "Attach bankside photos to your catches in Sessions to build your PB trophy wall.",
+    );
     expect(screen.getByRole("button", { name: "Attach Photos in Sessions" })).toBeInTheDocument();
 
     await act(async () => {
@@ -203,5 +207,44 @@ describe("PhotoGalleryPanel", () => {
     expect(await screen.findByTestId("gallery-offline-state")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "View Stats Offline" }));
     expect(onSwitchToStats).toHaveBeenCalledTimes(1);
+  });
+
+  it("explains optional 5-photo test uploads in Demo Mode when gallery is empty", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) {
+        return jsonResponse(
+          makeBootstrap({
+            public_demo_enabled: true,
+            is_demo_mode: true,
+            environment_label: "Demo",
+            demo_nlq_remaining: 3,
+          }),
+        );
+      }
+      if (url.includes("/api/conditions/lakes")) return jsonResponse({ lakes: [] });
+      if (url.includes("/api/offline/context")) return jsonResponse({ enabled: false });
+      if (url.includes("/api/catches")) {
+        return jsonResponse({ items: [], total: 0, limit: 12, offset: 0, has_more: false });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    render(
+      <AppProvider>
+        <PhotoGalleryPanel
+          allTimePbGrams={null}
+          onOpenPhoto={() => {}}
+          onSwitchToStats={() => {}}
+        />
+      </AppProvider>,
+    );
+
+    const emptyCard = await screen.findByTestId("gallery-empty-state");
+    expect(emptyCard).toHaveTextContent("No Catch Photos Yet");
+    expect(emptyCard).toHaveTextContent("Demo sessions start without stock photos.");
+    expect(emptyCard).toHaveTextContent("up to 5 test photos");
+    expect(emptyCard).toHaveTextContent("EXIF/GPS-stripped WebP uploads");
+    expect(screen.getByRole("button", { name: "Attach Photos in Sessions" })).toBeInTheDocument();
   });
 });

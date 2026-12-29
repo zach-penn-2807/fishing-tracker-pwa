@@ -330,7 +330,9 @@ export function PhotoGalleryPanel({
             <p className="font-body text-body-md text-on-surface-variant">
               {hasActiveFilters
                 ? "Try resetting your species or lake filter to view more catch photos."
-                : "Attach bankside photos to your catches in Sessions to build your PB trophy wall."}
+                : bootstrap?.is_demo_mode
+                  ? "Demo sessions start without stock photos. Attach up to 5 test photos to any catch in Sessions (or while logging) to try EXIF/GPS-stripped WebP uploads and build your PB trophy wall."
+                  : "Attach bankside photos to your catches in Sessions to build your PB trophy wall."}
             </p>
           </div>
           {hasActiveFilters ? (

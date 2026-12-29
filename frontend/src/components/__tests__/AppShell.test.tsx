@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../../App";
+import { DEMO_WELCOME_DISMISSED_KEY } from "../AppShell";
 import { WEIGHT_UNIT_STORAGE_KEY } from "../../context/AppContext";
 import type { BootstrapResponse } from "../../api/client";
 
@@ -57,6 +58,7 @@ function jsonResponse(body: unknown, status = 200, headers?: Record<string, stri
 describe("AppShell & OwnerLockScreen", () => {
   beforeEach(() => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     window.history.replaceState(null, "", "/");
     Object.defineProperty(window.navigator, "onLine", {
       value: true,
@@ -515,5 +517,68 @@ describe("AppShell & OwnerLockScreen", () => {
     await user.click(screen.getByRole("button", { name: "More" }));
     expect(await screen.findByTestId("more-tab")).toBeInTheDocument();
     expect(await screen.findByTestId("weather-backfill-panel")).toBeInTheDocument();
+  });
+
+  it("shows dismissible Demo welcome callout strictly in Demo Mode with quick-jump pills and sessionStorage persistence", async () => {
+    const user = userEvent.setup();
+    let currentBootstrap = makeBootstrap({
+      public_demo_enabled: true,
+      is_demo_mode: true,
+      is_test_mode: false,
+      environment_label: "Demo",
+      demo_nlq_remaining: 3,
+    });
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/bootstrap")) return jsonResponse(currentBootstrap);
+      if (url.includes("/api/conditions/lakes")) return jsonResponse({ lakes: [] });
+      if (url.includes("/api/sessions")) {
+        return jsonResponse({ items: [], total: 0, limit: 10, offset: 0, has_more: false });
+      }
+      if (url.includes("/api/analytics/snapshot")) {
+        return jsonResponse({ summary: { personal_best_grams: 0 } });
+      }
+      if (url.includes("/api/nlq/presets")) {
+        return jsonResponse({ presets: [], demo_nlq_remaining: 3, demo_nlq_max_questions: 3 });
+      }
+      return jsonResponse({ detail: "Not found" }, 404);
+    });
+
+    const { unmount } = render(<App />);
+
+    const banner = await screen.findByTestId("demo-welcome-banner");
+    expect(banner).toHaveTextContent("Portfolio Demo Sandbox");
+    expect(banner).toHaveTextContent("3 live Gemini AI queries");
+    expect(banner).toHaveTextContent("up to 5 test photos");
+
+    // Quick-jump pill navigates directly to Sessions
+    await user.click(screen.getByTestId("demo-quick-sessions"));
+    expect(await screen.findByTestId("sessions-list-view")).toBeInTheDocument();
+
+    // Dismissing hides banner and persists in sessionStorage
+    await user.click(screen.getByRole("button", { name: "Dismiss demo welcome" }));
+    expect(screen.queryByTestId("demo-welcome-banner")).not.toBeInTheDocument();
+    expect(window.sessionStorage.getItem(DEMO_WELCOME_DISMISSED_KEY)).toBe("1");
+
+    // Re-mounting stays dismissed for the browser session
+    unmount();
+    const { unmount: unmount2 } = render(<App />);
+    expect(await screen.findByTestId("env-badge")).toHaveTextContent("DEMO");
+    expect(screen.queryByTestId("demo-welcome-banner")).not.toBeInTheDocument();
+    unmount2();
+
+    // Live and Test modes never display the Demo welcome callout even with cleared sessionStorage
+    window.sessionStorage.clear();
+    currentBootstrap = makeBootstrap({ is_demo_mode: false, is_test_mode: false, environment_label: "Live" });
+    const { unmount: unmountLive } = render(<App />);
+    expect(await screen.findByTestId("env-badge")).toHaveTextContent("LIVE");
+    expect(screen.queryByTestId("demo-welcome-banner")).not.toBeInTheDocument();
+    unmountLive();
+
+    currentBootstrap = makeBootstrap({ is_demo_mode: false, is_test_mode: true, environment_label: "Test" });
+    render(<App />);
+    expect(await screen.findByTestId("env-badge")).toHaveTextContent("TEST");
+    expect(screen.queryByTestId("demo-welcome-banner")).not.toBeInTheDocument();
   });
 });

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { APP_TABS, useApp } from "../context/AppContext";
 import { ConditionsTab } from "../tabs/ConditionsTab";
 import { ExploreTab } from "../tabs/ExploreTab";
@@ -11,6 +12,24 @@ import {
   getMoonPhaseIconName,
   type PixelIconName,
 } from "./icons/PixelIcons";
+
+export const DEMO_WELCOME_DISMISSED_KEY = "carp_radar_demo_welcome_dismissed_v1";
+
+function readDemoWelcomeDismissed(): boolean {
+  try {
+    return window.sessionStorage.getItem(DEMO_WELCOME_DISMISSED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeDemoWelcomeDismissed(): void {
+  try {
+    window.sessionStorage.setItem(DEMO_WELCOME_DISMISSED_KEY, "1");
+  } catch {
+    // Ignore storage restrictions in private browsing modes.
+  }
+}
 
 function getEnvBadgeStyle(
   isDemoMode: boolean,
@@ -58,9 +77,18 @@ export function AppShell() {
     headerWeather,
   } = useApp();
 
+  const [demoWelcomeDismissed, setDemoWelcomeDismissed] = useState<boolean>(
+    readDemoWelcomeDismissed,
+  );
+
   if (!bootstrap) {
     return null;
   }
+
+  const handleDismissDemoWelcome = () => {
+    setDemoWelcomeDismissed(true);
+    writeDemoWelcomeDismissed();
+  };
 
   const envBadge = getEnvBadgeStyle(bootstrap.is_demo_mode, bootstrap.is_test_mode);
   const currentTabMeta =
@@ -196,6 +224,54 @@ export function AppShell() {
             </div>
           </header>
         </div>
+
+        {/* First-Visit Dismissible Portfolio Demo Welcome Callout */}
+        {bootstrap.is_demo_mode && !demoWelcomeDismissed && (
+          <section
+            role="region"
+            aria-label="Portfolio Demo guide"
+            data-testid="demo-welcome-banner"
+            className="mx-page-margin mt-gutter-sm rounded-lg bg-surface-container border border-secondary px-gutter-md py-gutter-sm flex flex-col gap-gutter-xs"
+          >
+            <div className="flex items-center justify-between gap-gutter-sm">
+              <div className="flex items-center gap-gutter-xs min-w-0">
+                <PixelIcon name="env-demo" size={14} />
+                <span className="font-headline text-label-md text-secondary uppercase truncate">
+                  Portfolio Demo Sandbox
+                </span>
+              </div>
+              <button
+                type="button"
+                aria-label="Dismiss demo welcome"
+                onClick={handleDismissDemoWelcome}
+                className="min-w-[36px] min-h-[36px] rounded-sm bg-surface-container-low border border-outline-variant text-on-surface flex items-center justify-center shrink-0 active:scale-[0.98] transition-transform duration-100"
+              >
+                <PixelIcon name="ui-close" size={14} />
+              </button>
+            </div>
+            <p className="font-body text-label-sm text-on-surface-variant text-pretty">
+              Pre-seeded isolated sandbox (~10 trips). Try 3 live Gemini AI queries + 5 instant
+              presets, live weather &amp; spawning radar, or attach up to 5 test photos.
+            </p>
+            <div className="flex items-center gap-gutter-xs flex-wrap pt-[2px]">
+              {(["sessions", "explore", "conditions"] as const).map((tabId) => {
+                const meta = APP_TABS.find((item) => item.id === tabId)!;
+                return (
+                  <button
+                    key={tabId}
+                    type="button"
+                    data-testid={`demo-quick-${tabId}`}
+                    onClick={() => setActiveTab(tabId)}
+                    className="min-h-[32px] px-gutter-sm rounded-sm bg-surface-container-low border border-outline text-primary font-label text-label-sm inline-flex items-center gap-gutter-xs active:scale-[0.98] transition-transform duration-100"
+                  >
+                    <PixelIcon name={meta.icon} size={12} />
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         {/* Reconnect Sync Toast Banner */}
         {syncToast && (
