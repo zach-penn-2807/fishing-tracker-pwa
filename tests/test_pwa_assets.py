@@ -61,3 +61,26 @@ def test_manifest_references_valid_png_icons_only() -> None:
 
     assert "192x192" in declared_sizes
     assert "512x512" in declared_sizes
+
+
+def test_og_preview_png_exists_with_exact_dimensions() -> None:
+    og_path = FRONTEND_PUBLIC_DIR / "og-preview.png"
+    assert og_path.is_file(), f"Missing {og_path}"
+    assert _read_png_dimensions(og_path) == (1200, 630)
+
+
+def test_index_html_declares_open_graph_and_twitter_preview_tags() -> None:
+    index_html = (REPO_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+    demo_url = "https://carp-radar-demo-989844319790.europe-west2.run.app/"
+    og_image_url = f"{demo_url}og-preview.png"
+
+    assert 'property="og:type" content="website"' in index_html
+    assert 'property="og:title"' in index_html
+    assert 'property="og:description"' in index_html
+    assert f'content="{demo_url}"' in index_html
+    assert f'content="{og_image_url}"' in index_html
+    assert 'property="og:image:width" content="1200"' in index_html
+    assert 'property="og:image:height" content="630"' in index_html
+    assert 'name="twitter:card" content="summary_large_image"' in index_html
+    assert 'name="twitter:image"' in index_html
+    assert "carp-radar-live" not in index_html
