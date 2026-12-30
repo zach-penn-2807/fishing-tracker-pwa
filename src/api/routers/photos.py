@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from src.api.dependencies import (
     RequestContext,
     get_request_context,
+    should_record_demo_telemetry,
     validate_photo_key_for_context,
 )
 from src.api.schemas.photos_conditions import (
@@ -104,6 +105,15 @@ async def upload_photo_endpoint(
         db_path=ctx.active_db_path,
         **ctx.media_kwargs(),
     )
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "photo_uploaded",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
+        )
     return PhotoUploadResponseDTO(
         photo_key=photo_key,
         url=f"/api/photos/{photo_key}",

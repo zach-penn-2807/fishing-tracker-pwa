@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from fastapi.responses import JSONResponse
 
-from src.api.dependencies import RequestContext, get_request_context
+from src.api.dependencies import (
+    RequestContext,
+    get_request_context,
+    should_record_demo_telemetry,
+)
 from src.api.schemas.analytics import (
     AnalyticsSnapshotDTO,
     ComparisonResponseDTO,
@@ -28,6 +33,7 @@ from src.services.analytics_service import (
     load_analytics_snapshot,
     submit_nlq_question,
 )
+from src.telemetry.store import NLQOutcome
 from src.utils.analytics import UK_TIMEZONE
 from src.utils.nlq import lookup_cached_translation
 from src.utils.nlq_engine import NLQ_PRESETS, NLQExecutionResult, run_nlq_preset
@@ -121,6 +127,16 @@ def get_analytics_compare(
         db_path=ctx.active_db_path,
         lake_name=scope,
     )
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "compare_run",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            meta={"mode": str(mode)},
+            now=ctx.now,
+        )
     return ComparisonResponseDTO.from_summary(summary)
 
 
@@ -161,6 +177,16 @@ def execute_nlq_preset(
         db_path=ctx.active_db_path,
         primary_unit=opts.primary_unit,
     )
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            f"nlq_preset:{preset_id}",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            is_nlq_preset=True,
+            now=ctx.now,
+        )
     remaining = get_demo_nlq_remaining(
         ctx.visitor_state,
         is_demo_mode=ctx.is_demo_mode,
@@ -187,6 +213,7 @@ def ask_nlq_question(
 ) -> NLQResponseDTO | JSONResponse:
     """Translate and deterministically execute a natural-language angling query (zero Plotly)."""
     today_uk = _resolve_today_uk(ctx)
+    started_perf = time.perf_counter()
     if ctx.is_demo_mode:
         session_remaining = get_demo_nlq_remaining(
             ctx.visitor_state,
@@ -243,6 +270,19 @@ def ask_nlq_question(
                         content=dto.model_dump(),
                         headers={"Retry-After": str(max(1, retry_after))},
                     )
+                    if should_record_demo_telemetry(ctx):
+                        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+                        elapsed_ms = int((time.perf_counter() - started_perf) * 1000)
+                        ctx.telemetry_store.record_nlq_query(
+                            ctx.demo_session_id,
+                            client_ip=ctx.client_ip,
+                            user_agent=ctx.user_agent,
+                            question=cleaned_question,
+                            outcome="rate_limited",
+                            from_cache=False,
+                            latency_ms=elapsed_ms,
+                            now=ctx.now,
+                        )
                     _copy_set_cookie_headers(response, err_response)
                     return err_response
 
@@ -272,6 +312,33 @@ def ask_nlq_question(
         demo_remaining=remaining,
         max_catches=payload.max_catches,
     )
+
+    if should_record_demo_telemetry(ctx) and result.error_code != "empty_question":
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        elapsed_ms = int((time.perf_counter() - started_perf) * 1000)
+        outcome: NLQOutcome
+        if result.error_code == "demo_limit_reached":
+            outcome = "demo_limit_reached"
+        elif result.error_code == "rate_limited":
+            outcome = "rate_limited"
+        elif result.error_code is not None or result.error is not None:
+            outcome = "error"
+        elif result.from_cache:
+            outcome = "cached_ok"
+        elif not result.is_supported:
+            outcome = "unsupported"
+        else:
+            outcome = "live_ok"
+        ctx.telemetry_store.record_nlq_query(
+            ctx.demo_session_id,
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            question=payload.question,
+            outcome=outcome,
+            from_cache=bool(result.from_cache),
+            latency_ms=elapsed_ms,
+            now=ctx.now,
+        )
 
     if result.error_code is not None or result.error is not None:
         http_status = _NLQ_ERROR_STATUS_MAP.get(

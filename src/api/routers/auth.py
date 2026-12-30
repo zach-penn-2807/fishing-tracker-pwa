@@ -14,6 +14,7 @@ from src.api.dependencies import (
     get_auth_request_context,
     get_request_context,
     set_owner_cookie,
+    should_record_demo_telemetry,
 )
 from src.database.db import get_active_session, get_tackle_options
 from src.database.demo_sandbox import release_demo_sandbox
@@ -183,6 +184,17 @@ def get_bootstrap(
         )
 
     ctx = get_request_context(request, response)
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_visit(
+            ctx.demo_session_id,
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            referrer=ctx.referrer_header or None,
+            landing_path="/",
+            self_hosts=(ctx.request_host,) if ctx.request_host else (),
+            now=ctx.now,
+        )
     active_raw = get_active_session(db_path=ctx.active_db_path)
     tackle_raw = get_tackle_options(db_path=ctx.active_db_path)
 

@@ -24,8 +24,11 @@ from src.api.routers.dev_tools import router as dev_tools_router
 from src.api.routers.offline import router as offline_router
 from src.api.routers.photos import router as photos_router
 from src.api.routers.sessions import router as sessions_router
+from src.api.routers.telemetry import router as telemetry_router
 from src.api.session_store import VisitorSessionStore, default_session_store
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
+from src.telemetry.config import load_telemetry_config
+from src.telemetry.store import TelemetryStore
 from src.utils.auth import AuthConfig, load_auth_config
 from src.utils.env_loader import get_env_value
 from src.utils.media import LOCAL_MEDIA_DIR, MediaQuotaError, MediaStorageError
@@ -196,6 +199,22 @@ class HealthResponseDTO(BaseModel):
     status: str = "ok"
 
 
+def _resolve_telemetry_store(
+    telemetry_store: TelemetryStore | None | object,
+) -> TelemetryStore | None:
+    """Resolve an optional isolated Demo telemetry store (disabled under pytest unless injected)."""
+    if telemetry_store is None:
+        return None
+    if telemetry_store is not _UNSET:
+        return telemetry_store  # type: ignore[return-value]
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return None
+    cfg = load_telemetry_config()
+    if cfg is None:
+        return None
+    return TelemetryStore(cfg)
+
+
 def create_app(
     *,
     live_db_path: Path | str = LIVE_DB_PATH,
@@ -215,6 +234,7 @@ def create_app(
     demo_rng_seed: int | None = None,
     frontend_dist_dir: Path | str | None | object = _UNSET,
     enable_docs: bool | None = None,
+    telemetry_store: TelemetryStore | None | object = _UNSET,
 ) -> FastAPI:
     """Create and configure the Dad Fishing PWA FastAPI application."""
     docs_enabled = _resolve_docs_enabled(enable_docs, auth_config_loader)
@@ -283,6 +303,7 @@ def create_app(
         now_provider=now_provider,
         demo_session_count=demo_session_count,
         demo_rng_seed=demo_rng_seed,
+        telemetry_store=_resolve_telemetry_store(telemetry_store),
     )
 
     # MediaQuotaError subclasses ValueError — register it explicitly so it maps to 429, not 400.
@@ -334,6 +355,7 @@ def create_app(
     api.include_router(analytics_router)
     api.include_router(offline_router)
     api.include_router(dev_tools_router)
+    api.include_router(telemetry_router)
 
     active_dist_dir = _resolve_frontend_dist_dir(frontend_dist_dir)
 

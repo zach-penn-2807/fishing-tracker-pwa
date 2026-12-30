@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Query, status
 from src.api.dependencies import (
     RequestContext,
     get_request_context,
+    should_record_demo_telemetry,
     validate_photo_key_for_context,
 )
 from src.api.schemas.fishing import (
@@ -188,6 +189,15 @@ def create_catch_endpoint(
         opener=ctx.weather_opener,
         media_kwargs=ctx.media_kwargs(),
     )
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "catch_logged",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
+        )
     return CatchMutationResponse(
         catch=CatchDTO.from_row(result.catch),
         stint_mismatch=(

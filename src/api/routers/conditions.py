@@ -6,7 +6,11 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
-from src.api.dependencies import RequestContext, get_request_context
+from src.api.dependencies import (
+    RequestContext,
+    get_request_context,
+    should_record_demo_telemetry,
+)
 from src.api.schemas.photos_conditions import (
     ConditionsLakeOptionDTO,
     ConditionsLakesResponseDTO,
@@ -111,6 +115,16 @@ def get_lake_conditions(
             configured=False,
             location=None,
             report=None,
+        )
+
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "conditions_viewed",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
         )
 
     return ConditionsResponseDTO(

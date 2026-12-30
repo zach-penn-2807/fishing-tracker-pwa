@@ -14,6 +14,7 @@ from src.api.dependencies import (
     require_non_demo,
     require_sandbox_writable,
     set_env_mode_cookie,
+    should_record_demo_telemetry,
 )
 from src.api.schemas.dev_tools import (
     AnomalyFlagDTO,
@@ -268,6 +269,15 @@ def post_dev_tools_sandbox_seed(
             rng_seed=ctx.demo_rng_seed,
             now=ctx.now,
         )
+        if should_record_demo_telemetry(ctx):
+            assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+            ctx.telemetry_store.record_feature_action(
+                ctx.demo_session_id,
+                "demo_reset",
+                client_ip=ctx.client_ip,
+                user_agent=ctx.user_agent,
+                now=ctx.now,
+            )
         message = (
             f"Seeded Demo sandbox with {report.sessions_inserted} randomised sessions "
             f"and {report.catches_inserted} catches."
@@ -307,6 +317,15 @@ def post_dev_tools_sandbox_clear(
             live_db_path=ctx.live_db_path,
             now=ctx.now,
         )
+        if should_record_demo_telemetry(ctx):
+            assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+            ctx.telemetry_store.record_feature_action(
+                ctx.demo_session_id,
+                "demo_cleared",
+                client_ip=ctx.client_ip,
+                user_agent=ctx.user_agent,
+                now=ctx.now,
+            )
         message = "Demo sandbox cleared."
     else:
         clear_test_database(
@@ -385,6 +404,16 @@ def get_transfer_export(
             is_test_mode=ctx.is_test_mode,
             now=ctx.now,
             is_demo_mode=ctx.is_demo_mode,
+        )
+
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "json_exported",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
         )
 
     download_response = Response(

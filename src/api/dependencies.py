@@ -29,6 +29,11 @@ from src.database.demo_sandbox import (
 )
 from src.database.env import DEMO_SESSIONS_DIR, LIVE_DB_PATH, TEST_DB_PATH
 from src.services.app_service import can_mutate_sandbox_data
+from src.telemetry.store import (
+    TelemetryStore,
+    is_bot_user_agent,
+    is_telemetry_opted_out,
+)
 from src.utils.auth import (
     DEFAULT_TOKEN_TTL_SECONDS,
     OWNER_TOKEN_COOKIE_NAME,
@@ -65,6 +70,7 @@ class ApiAppConfig:
     now_provider: Callable[[], datetime] | None = None
     demo_session_count: int | None = None
     demo_rng_seed: int | None = None
+    telemetry_store: TelemetryStore | None = None
 
 
 @dataclass
@@ -95,6 +101,11 @@ class RequestContext:
     demo_rng_seed: int | None = None
     require_owner_auth: bool = False
     session_store: VisitorSessionStore = field(default_factory=lambda: default_session_store)
+    telemetry_store: TelemetryStore | None = None
+    telemetry_opt_out: bool = False
+    user_agent: str = ""
+    referrer_header: str = ""
+    request_host: str = ""
 
     def media_kwargs(self) -> dict[str, Any]:
         """Return backend routing keyword arguments for media upload/cleanup helpers."""
@@ -129,6 +140,36 @@ class AuthRequestContext:
     now: datetime | None
     require_owner_auth: bool = False
     is_locked: bool = False
+    telemetry_store: TelemetryStore | None = None
+    telemetry_opt_out: bool = False
+    user_agent: str = ""
+    referrer_header: str = ""
+    request_host: str = ""
+
+
+def _extract_request_host(request: Request) -> str:
+    """Resolve the external request host header for self-referrer filtering."""
+    forwarded = request.headers.get("x-forwarded-host")
+    if forwarded:
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return (request.headers.get("host") or request.url.netloc or "").strip()
+
+
+def should_record_demo_telemetry(ctx: RequestContext | AuthRequestContext) -> bool:
+    """Return True strictly for non-bot, non-opted-out Public Demo requests with a store."""
+    if ctx.telemetry_store is None or not ctx.demo_session_id:
+        return False
+    if isinstance(ctx, RequestContext):
+        if not ctx.is_demo_mode:
+            return False
+    else:
+        if not ctx.public_demo_enabled or ctx.is_owner_unlocked or ctx.is_locked:
+            return False
+    if ctx.telemetry_opt_out:
+        return False
+    return not is_bot_user_agent(ctx.user_agent)
 
 
 def get_api_config(request: Request) -> ApiAppConfig:
@@ -292,6 +333,10 @@ def get_request_context(
         request.client.host if request.client else None,
     )
     https = is_https_request(request)
+    user_agent = (request.headers.get("user-agent") or "").strip()
+    referrer_header = (request.headers.get("referer") or "").strip()
+    request_host = _extract_request_host(request)
+    telemetry_opt_out = is_telemetry_opted_out(request.cookies, request.headers)
     lockout_state = cfg.session_store.get_lockout_state(client_ip, now=now)
 
     owner_token = request.cookies.get(OWNER_TOKEN_COOKIE_NAME)
@@ -338,6 +383,11 @@ def get_request_context(
             demo_rng_seed=cfg.demo_rng_seed,
             require_owner_auth=auth_config.require_owner_auth,
             session_store=cfg.session_store,
+            telemetry_store=cfg.telemetry_store,
+            telemetry_opt_out=telemetry_opt_out,
+            user_agent=user_agent,
+            referrer_header=referrer_header,
+            request_host=request_host,
         )
 
     # Public Demo Mode (unauthenticated visitor or fail-safe unconfigured hash)
@@ -408,6 +458,11 @@ def get_request_context(
         demo_rng_seed=cfg.demo_rng_seed,
         require_owner_auth=False,
         session_store=cfg.session_store,
+        telemetry_store=cfg.telemetry_store,
+        telemetry_opt_out=telemetry_opt_out,
+        user_agent=user_agent,
+        referrer_header=referrer_header,
+        request_host=request_host,
     )
 
 
@@ -421,6 +476,10 @@ def get_auth_request_context(request: Request) -> AuthRequestContext:
         request.client.host if request.client else None,
     )
     https = is_https_request(request)
+    user_agent = (request.headers.get("user-agent") or "").strip()
+    referrer_header = (request.headers.get("referer") or "").strip()
+    request_host = _extract_request_host(request)
+    telemetry_opt_out = is_telemetry_opted_out(request.cookies, request.headers)
     lockout_state = cfg.session_store.get_lockout_state(client_ip, now=now)
 
     owner_token = request.cookies.get(OWNER_TOKEN_COOKIE_NAME)
@@ -459,6 +518,11 @@ def get_auth_request_context(request: Request) -> AuthRequestContext:
         now=now,
         require_owner_auth=auth_config.require_owner_auth,
         is_locked=is_locked,
+        telemetry_store=cfg.telemetry_store,
+        telemetry_opt_out=telemetry_opt_out,
+        user_agent=user_agent,
+        referrer_header=referrer_header,
+        request_host=request_host,
     )
 
 

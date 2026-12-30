@@ -39,6 +39,8 @@ DEFAULT_DEMO_NLQ_GLOBAL_LIMIT = 50
 DEFAULT_DEMO_NLQ_WINDOW_SECONDS = 60 * 60  # 1 hour
 DEFAULT_DEMO_PROVISION_IP_LIMIT = 5
 DEFAULT_DEMO_PROVISION_WINDOW_SECONDS = 10 * 60  # 10 minutes
+DEFAULT_DEMO_TELEMETRY_IP_LIMIT = 60
+DEFAULT_DEMO_TELEMETRY_WINDOW_SECONDS = 10 * 60  # 10 minutes
 
 _SAFE_SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,64}$")
 _LOCKED_UNTIL_KEY = "auth_locked_until_ts"
@@ -198,6 +200,8 @@ class VisitorSessionStore:
         demo_nlq_window_seconds: int = DEFAULT_DEMO_NLQ_WINDOW_SECONDS,
         demo_provision_ip_limit: int = DEFAULT_DEMO_PROVISION_IP_LIMIT,
         demo_provision_window_seconds: int = DEFAULT_DEMO_PROVISION_WINDOW_SECONDS,
+        demo_telemetry_ip_limit: int = DEFAULT_DEMO_TELEMETRY_IP_LIMIT,
+        demo_telemetry_window_seconds: int = DEFAULT_DEMO_TELEMETRY_WINDOW_SECONDS,
     ) -> None:
         self._lock = threading.RLock()
         self._demo_ttl_seconds = max(1, int(demo_ttl_seconds))
@@ -213,6 +217,8 @@ class VisitorSessionStore:
         self._demo_nlq_window_seconds = max(1, int(demo_nlq_window_seconds))
         self._demo_provision_ip_limit = max(1, int(demo_provision_ip_limit))
         self._demo_provision_window_seconds = max(1, int(demo_provision_window_seconds))
+        self._demo_telemetry_ip_limit = max(1, int(demo_telemetry_ip_limit))
+        self._demo_telemetry_window_seconds = max(1, int(demo_telemetry_window_seconds))
 
         self._demo_states: dict[str, tuple[float, dict[str, Any]]] = {}
         self._lockout_states: dict[str, tuple[float, dict[str, Any]]] = {}
@@ -221,6 +227,7 @@ class VisitorSessionStore:
         self._demo_nlq_global_calls: deque[float] = deque()
         self._demo_nlq_ip_calls: dict[str, deque[float]] = {}
         self._demo_provision_ip_calls: dict[str, deque[float]] = {}
+        self._demo_telemetry_ip_calls: dict[str, deque[float]] = {}
 
     @property
     def global_unlock_max_failures(self) -> int:
@@ -443,6 +450,33 @@ class VisitorSessionStore:
             ip_entries.append(now_ts)
             return True, 0
 
+    def consume_demo_telemetry_budget(
+        self,
+        client_ip: str,
+        *,
+        now: datetime | None = None,
+    ) -> tuple[bool, int]:
+        """Atomically check and consume one Demo telemetry beacon slot for ``client_ip``."""
+        now_ts = _now_unix(now)
+        bucket_key = client_ip.strip() or "unknown"
+        with self._lock:
+            ip_entries = self._get_or_create_window_bucket_unlocked(
+                self._demo_telemetry_ip_calls,
+                bucket_key,
+                now_ts=now_ts,
+                window_seconds=self._demo_telemetry_window_seconds,
+            )
+            allowed, retry_after = _check_window_capacity(
+                ip_entries,
+                now_ts=now_ts,
+                limit=self._demo_telemetry_ip_limit,
+                window_seconds=self._demo_telemetry_window_seconds,
+            )
+            if not allowed:
+                return False, retry_after
+            ip_entries.append(now_ts)
+            return True, 0
+
     def prune_stale(self, *, now: datetime | None = None) -> tuple[int, int]:
         """Prune expired Demo visitor states, IP lockout buckets, and sliding-window entries."""
         now_ts = _now_unix(now)
@@ -476,6 +510,11 @@ class VisitorSessionStore:
                 now_ts=now_ts,
                 window_seconds=self._demo_provision_window_seconds,
             )
+            self._prune_window_buckets_unlocked(
+                self._demo_telemetry_ip_calls,
+                now_ts=now_ts,
+                window_seconds=self._demo_telemetry_window_seconds,
+            )
             return len(expired_demos), removed_lockouts
 
     def clear(self) -> None:
@@ -488,6 +527,7 @@ class VisitorSessionStore:
             self._demo_nlq_global_calls.clear()
             self._demo_nlq_ip_calls.clear()
             self._demo_provision_ip_calls.clear()
+            self._demo_telemetry_ip_calls.clear()
 
     def _prune_window_buckets_unlocked(
         self,

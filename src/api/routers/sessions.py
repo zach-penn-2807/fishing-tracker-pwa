@@ -8,7 +8,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, status
 
-from src.api.dependencies import RequestContext, get_request_context
+from src.api.dependencies import (
+    RequestContext,
+    get_request_context,
+    should_record_demo_telemetry,
+)
 from src.api.schemas.fishing import (
     CatchDTO,
     PaginatedSessionsDTO,
@@ -149,6 +153,15 @@ def create_session(
     )
     created = get_session_by_id(session_id, db_path=ctx.active_db_path)
     assert created is not None
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "session_started",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
+        )
     return _hydrate_session_detail(created, db_path=ctx.active_db_path)
 
 
@@ -282,6 +295,15 @@ def switch_swim_endpoint(
     )
     created = get_stint_by_id(stint_id, db_path=ctx.active_db_path)
     assert created is not None
+    if should_record_demo_telemetry(ctx):
+        assert ctx.telemetry_store is not None and ctx.demo_session_id is not None
+        ctx.telemetry_store.record_feature_action(
+            ctx.demo_session_id,
+            "swim_switched",
+            client_ip=ctx.client_ip,
+            user_agent=ctx.user_agent,
+            now=ctx.now,
+        )
     return SwimStintDTO.from_row(created)
 
 

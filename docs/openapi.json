@@ -3440,6 +3440,105 @@
         "title": "TackleOptionsDTO",
         "type": "object"
       },
+      "TelemetryBeaconEventDTO": {
+        "description": "Allowlisted client-side navigation event included in a beacon flush.",
+        "properties": {
+          "event_type": {
+            "enum": [
+              "tab_view",
+              "subtab_view",
+              "banner_quick_jump"
+            ],
+            "title": "Event Type",
+            "type": "string"
+          },
+          "target": {
+            "enum": [
+              "log",
+              "sessions",
+              "explore",
+              "conditions",
+              "more",
+              "explore:ask",
+              "explore:stats",
+              "explore:compare",
+              "explore:filter",
+              "explore:gallery",
+              "banner:sessions",
+              "banner:explore",
+              "banner:conditions"
+            ],
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "event_type",
+          "target"
+        ],
+        "title": "TelemetryBeaconEventDTO",
+        "type": "object"
+      },
+      "TelemetryBeaconRequest": {
+        "description": "Bounded Demo-only dwell and navigation beacon payload.",
+        "properties": {
+          "active_seconds": {
+            "default": 0,
+            "maximum": 14400.0,
+            "minimum": 0.0,
+            "title": "Active Seconds",
+            "type": "integer"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TelemetryBeaconEventDTO"
+            },
+            "maxItems": 20,
+            "title": "Events",
+            "type": "array"
+          },
+          "landing_path": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Landing Path"
+          },
+          "referrer": {
+            "anyOf": [
+              {
+                "maxLength": 512,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Referrer"
+          }
+        },
+        "title": "TelemetryBeaconRequest",
+        "type": "object"
+      },
+      "TelemetryBeaconResponseDTO": {
+        "description": "Lightweight acknowledgement returned by POST /api/telemetry/beacon.",
+        "properties": {
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "recorded"
+        ],
+        "title": "TelemetryBeaconResponseDTO",
+        "type": "object"
+      },
       "TransferApplyAnomaliesRequest": {
         "description": "Request body for ``POST /api/transfer/apply-anomalies``.",
         "properties": {
@@ -5709,6 +5808,48 @@
         "tags": [
           "catches",
           "tackle"
+        ]
+      }
+    },
+    "/api/telemetry/beacon": {
+      "post": {
+        "description": "Record active-visible dwell time and allowlisted tab events for an existing Demo visit.\n\nUses ``get_auth_request_context`` so it never provisions a new Demo SQLite sandbox on disk.",
+        "operationId": "post_telemetry_beacon_api_telemetry_beacon_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelemetryBeaconRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelemetryBeaconResponseDTO"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Telemetry Beacon",
+        "tags": [
+          "telemetry"
         ]
       }
     },
