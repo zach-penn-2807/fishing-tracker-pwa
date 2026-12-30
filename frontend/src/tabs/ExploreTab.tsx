@@ -26,10 +26,17 @@ const EXPLORE_SUB_TABS: readonly ExploreSubTabMeta[] = [
 ] as const;
 
 export function ExploreTab() {
-  const { bootstrap, isOnline, isColdOfflineBoot, sessionDataVersion } = useApp();
+  const { bootstrap, isOnline, isColdOfflineBoot, sessionDataVersion, trackDemoEvent } = useApp();
   const isOfflineMode = !isOnline || isColdOfflineBoot;
 
   const [subTab, setSubTab] = useState<ExploreSubTabId>("ask");
+
+  useEffect(() => {
+    if (!bootstrap?.is_demo_mode || bootstrap.is_locked) {
+      return;
+    }
+    trackDemoEvent("subtab_view", `explore:${subTab}`);
+  }, [bootstrap?.is_demo_mode, bootstrap?.is_locked, subTab, trackDemoEvent]);
   const [carriedFilterPills, setCarriedFilterPills] = useState<readonly string[]>([]);
   const [allTimePbGrams, setAllTimePbGrams] = useState<number | null>(null);
   const [lightboxState, setLightboxState] = useState<{

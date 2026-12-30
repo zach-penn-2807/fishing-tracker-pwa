@@ -675,6 +675,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/telemetry/beacon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Post Telemetry Beacon
+         * @description Record active-visible dwell time and allowlisted tab events for an existing Demo visit.
+         *
+         *     Uses ``get_auth_request_context`` so it never provisions a new Demo SQLite sandbox on disk.
+         */
+        post: operations["post_telemetry_beacon_api_telemetry_beacon_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/transfer/apply-anomalies": {
         parameters: {
             query?: never;
@@ -2144,6 +2166,47 @@ export interface components {
             };
         };
         /**
+         * TelemetryBeaconEventDTO
+         * @description Allowlisted client-side navigation event included in a beacon flush.
+         */
+        TelemetryBeaconEventDTO: {
+            /**
+             * Event Type
+             * @enum {string}
+             */
+            event_type: "tab_view" | "subtab_view" | "banner_quick_jump";
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "log" | "sessions" | "explore" | "conditions" | "more" | "explore:ask" | "explore:stats" | "explore:compare" | "explore:filter" | "explore:gallery" | "banner:sessions" | "banner:explore" | "banner:conditions";
+        };
+        /**
+         * TelemetryBeaconRequest
+         * @description Bounded Demo-only dwell and navigation beacon payload.
+         */
+        TelemetryBeaconRequest: {
+            /**
+             * Active Seconds
+             * @default 0
+             */
+            active_seconds: number;
+            /** Events */
+            events?: components["schemas"]["TelemetryBeaconEventDTO"][];
+            /** Landing Path */
+            landing_path?: string | null;
+            /** Referrer */
+            referrer?: string | null;
+        };
+        /**
+         * TelemetryBeaconResponseDTO
+         * @description Lightweight acknowledgement returned by POST /api/telemetry/beacon.
+         */
+        TelemetryBeaconResponseDTO: {
+            /** Recorded */
+            recorded: boolean;
+        };
+        /**
          * TransferApplyAnomaliesRequest
          * @description Request body for ``POST /api/transfer/apply-anomalies``.
          */
@@ -3469,6 +3532,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TackleOptionsDTO"];
+                };
+            };
+        };
+    };
+    post_telemetry_beacon_api_telemetry_beacon_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelemetryBeaconRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelemetryBeaconResponseDTO"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

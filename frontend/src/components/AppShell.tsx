@@ -75,6 +75,7 @@ export function AppShell() {
     effectiveActiveSession,
     localMoon,
     headerWeather,
+    trackDemoEvent,
   } = useApp();
 
   const [demoWelcomeDismissed, setDemoWelcomeDismissed] = useState<boolean>(
@@ -261,7 +262,10 @@ export function AppShell() {
                     key={tabId}
                     type="button"
                     data-testid={`demo-quick-${tabId}`}
-                    onClick={() => setActiveTab(tabId)}
+                    onClick={() => {
+                      trackDemoEvent("banner_quick_jump", `banner:${tabId}`);
+                      setActiveTab(tabId);
+                    }}
                     className="min-h-[32px] px-gutter-sm rounded-sm bg-surface-container-low border border-outline text-primary font-label text-label-sm inline-flex items-center gap-gutter-xs active:scale-[0.98] transition-transform duration-100"
                   >
                     <PixelIcon name={meta.icon} size={12} />

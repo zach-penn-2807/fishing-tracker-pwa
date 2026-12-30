@@ -33,6 +33,12 @@ import {
 } from "../offline/queueStore";
 import { registerCarpRadarServiceWorker } from "../offline/registerSw";
 import {
+  DemoTelemetryTracker,
+  syncTelemetryOptOutFromUrl,
+  type DemoTelemetryEventType,
+  type DemoTelemetryTarget,
+} from "../utils/telemetry";
+import {
   DEFAULT_WEIGHT_UNIT,
   normalizeWeightUnit,
   type WeightUnit,
@@ -102,6 +108,10 @@ export interface AppContextValue {
   readonly localMoon: MoonDetails;
   readonly headerWeather: HeaderWeatherSnapshot | null;
   readonly rememberViewedLake: (lake: string) => void;
+  readonly trackDemoEvent: (
+    eventType: DemoTelemetryEventType,
+    target: DemoTelemetryTarget,
+  ) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -185,6 +195,21 @@ export function AppProvider({ children }: { readonly children: ReactNode }) {
   offlineQueueRef.current = offlineQueue;
   const bootstrapRef = useRef<BootstrapResponse | null>(bootstrap);
   bootstrapRef.current = bootstrap;
+  const telemetryTrackerRef = useRef<DemoTelemetryTracker | null>(null);
+  const optOutSyncedRef = useRef<boolean>(false);
+
+  // Sync ?notrack=1 / ?notrack=0 before the first /api/bootstrap request.
+  if (!optOutSyncedRef.current) {
+    optOutSyncedRef.current = true;
+    syncTelemetryOptOutFromUrl();
+  }
+
+  const trackDemoEvent = useCallback(
+    (eventType: DemoTelemetryEventType, target: DemoTelemetryTarget) => {
+      telemetryTrackerRef.current?.track(eventType, target);
+    },
+    [],
+  );
 
   const notifySessionChanged = useCallback(() => {
     setSessionDataVersion((prev) => prev + 1);
@@ -276,6 +301,34 @@ export function AppProvider({ children }: { readonly children: ReactNode }) {
       isLocked: bootstrap.is_locked,
     });
   }, [bootstrap, isColdOfflineBoot]);
+
+  // Activate lightweight visibility/navigation beacon strictly in Public Demo Mode.
+  useEffect(() => {
+    if (!bootstrap || !bootstrap.is_demo_mode || bootstrap.is_locked) {
+      if (telemetryTrackerRef.current) {
+        telemetryTrackerRef.current.stop();
+        telemetryTrackerRef.current = null;
+      }
+      return;
+    }
+    const tracker = new DemoTelemetryTracker();
+    telemetryTrackerRef.current = tracker;
+    tracker.start();
+    return () => {
+      tracker.stop();
+      if (telemetryTrackerRef.current === tracker) {
+        telemetryTrackerRef.current = null;
+      }
+    };
+  }, [bootstrap?.is_demo_mode, bootstrap?.is_locked, Boolean(bootstrap)]);
+
+  // Record active tab navigation when running in Public Demo Mode.
+  useEffect(() => {
+    if (!bootstrap?.is_demo_mode || bootstrap.is_locked) {
+      return;
+    }
+    telemetryTrackerRef.current?.track("tab_view", activeTab);
+  }, [activeTab, bootstrap?.is_demo_mode, bootstrap?.is_locked]);
 
   // Auto-transition to Owner Lock Screen if a 90-day session cookie expires mid-use.
   useEffect(() => {
@@ -631,6 +684,7 @@ export function AppProvider({ children }: { readonly children: ReactNode }) {
       localMoon,
       headerWeather,
       rememberViewedLake,
+      trackDemoEvent,
     }),
     [
       bootstrap,
@@ -662,6 +716,7 @@ export function AppProvider({ children }: { readonly children: ReactNode }) {
       localMoon,
       headerWeather,
       rememberViewedLake,
+      trackDemoEvent,
     ],
   );
 
