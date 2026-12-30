@@ -167,3 +167,21 @@ def test_readme_includes_live_ci_status_badge() -> None:
 
     assert badge_url in top_section, "CI status badge SVG must appear at the top of README.md"
     assert workflow_url in top_section, "CI status badge must link to the GitHub Actions workflow"
+
+
+def test_dockerfile_monitor_uses_python_only_uv_uvicorn_on_port_8080() -> None:
+    dockerfile_path = REPO_ROOT / "Dockerfile.monitor"
+    assert dockerfile_path.exists(), "Dockerfile.monitor must exist at repository root"
+
+    content = dockerfile_path.read_text(encoding="utf-8")
+
+    assert "node:" not in content, "Monitor container must remain Python-only (no Node stage)"
+    assert "python3.13" in content
+    assert "uv.lock" in content
+    assert "uv sync --frozen --no-dev" in content
+    assert "uvicorn" in content
+    assert "src.monitor.app:app" in content
+    assert "--proxy-headers" in content
+    assert "--forwarded-allow-ips=*" in content
+    assert "EXPOSE 8080" in content
+    assert "HEALTHCHECK" in content and "/api/health" in content
